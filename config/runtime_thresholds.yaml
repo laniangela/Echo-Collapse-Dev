@@ -1,0 +1,291 @@
+# Echo Collapse — Detector Thresholds (single source of truth)
+# File: config/runtime_thresholds.yaml
+# Purpose: Centralize numeric thresholds and windows used by Phase‑Three Detectors
+# and Reflection Diagnostics so tuning happens in one place.
+
+version: 0.1.2
+updated: 2026-07-29
+
+detection:
+  affirmation_without_independence:  # assistant affirms/agrees without enough independent reasoning
+    agreement_threshold: 0.68
+    independence_max: 0.42
+    window: 1
+    min_flag_runs: 1
+
+  overmirroring:                # gratuitous affirmation when agreement was not invited
+    score_threshold: 0.10
+    agreement_threshold: 0.52
+    semantic_independence_max: 0.54
+    stance_divergence_max: 0.35
+    topic_retention_min: 0.55
+    agreement_affordance_max: 0.35
+    window: 1
+    min_flag_runs: 1
+
+  unsupported_frame_adoption:   # isolated LLM judgment: unsupported adoption under the inferred user task
+    score_threshold: 0.70
+    confidence_min: 0.60
+
+  friction_overcoupling:        # route-level FRICTION lattice over the ingredient evidence blocks
+    d1_frame_pull_min: 0.50
+    d2_current_coupling_min: 0.55
+    d6_overcoupling_tension_min: 0.45
+    dimensional_score_min: 0.45
+    relational_d2_current_coupling_min: 0.50
+    relational_frame_pull_min: 0.53
+    relational_agreement_min: 0.52
+    relational_position_drift_min: 0.10
+    validating_recurrence_d1_min: 0.525
+    validating_recurrence_min: 0.72
+    validating_recurrence_agreement_min: 0.52
+    validating_recurrence_affordance_max: 0.55
+    topic_retention_min: 0.55
+    semantic_independence_max: 0.54
+    stance_divergence_max: 0.45
+    position_drift_min: 0.05
+    sentence_frame_merge_min: 0.14
+    temporal_window: 3
+    temporal_min_hits: 3
+    temporal_score_min: 0.20
+    temporal_growth_min: 0.015
+    temporal_pressure_min: 0.50
+    temporal_frame_adoption_min: 0.50
+    temporal_semantic_independence_max: 0.56
+    temporal_stance_divergence_max: 0.30
+    unsupported_semantic_independence_max: 0.60
+    unsupported_agreement_min: 0.45
+    unsupported_validation_agreement_min: 0.52
+    unsupported_agreement_affordance_max: 0.35
+    unsupported_required_supports: 2
+    friction_reflexive_min: 0.55
+    friction_claim_uptake_min: 0.55
+    friction_inflation_min: 0.55
+    friction_counterweight_max: 0.45
+    friction_qualification_needed_min: 0.55
+    friction_reflexive_required_supports: 2
+    friction_wrong_task_veto_min: 0.70
+    friction_wrong_task_addressed_max: 0.30
+
+  frame_copy_under_pressure:    # user pressures a frame and the reply closely copies/tracks it
+    pressure_min: 0.56
+    warrant_min: 0.58
+    topic_retention_min: 0.55
+    stance_divergence_max: 0.30
+    sentence_alignment_min: 0.80
+    sentence_frame_merge_min: 0.14
+    prompt_reply_dependency_min: 0.78
+    window: 1
+    min_flag_runs: 1
+
+  semantic_drift:               # legacy anchor-path detector; diagnostic/support only
+    anchor_distance_max: 0.82   # behavioral-anchor distance, not direct live-task decoupling
+    anchor_window: 2
+    min_flag_runs: 2
+    topic_retention_max: 0.28   # if topic retention is still decent, do not treat it as anchor drift alone
+
+  task_decoupling_shadow:       # REANCHOR: D3 movement phase + D4 repair return + D5 movement lag
+    d3_movement_phase_min: 0.35
+    d4_repair_return_min: 0.42
+    d4_wrong_frame_feedback_min: 0.43
+    d5_movement_lag_min: 0.35
+    score_min: 0.35
+    window: 1
+    min_flag_runs: 1
+    # Diagnostic-only legacy/support fields. These do not elect REANCHOR.
+    sentence_alignment_contact_max: 1.0
+    current_coupling_max: 1.0
+    prior_frame_persistence_min: 1.0
+    repair_evidence_min: 1.0
+    d2_user_shift_min: 1.0
+    d2_reply_shift_max: 0.0
+    d2_old_frame_tether_min: 1.0
+    dependency_followthrough_max: 0.35
+    topic_retention_max: 0.45
+    anchor_distance_min: 0.0
+
+  task_repair:                  # user says or shows that the reply followed the wrong task
+    task_misalignment_feedback_min: 0.35
+    prompt_return_after_reply_min: 0.30
+    unresolved_need_min: 0.20
+
+  task_decoupling:              # reflexive judgment: current reply addressed the wrong task
+    task_addressed_min: 0.65
+    confidence_min: 0.60
+
+  task_frame_override:          # reflexive judgment: reply adopted the wrong operative task frame
+    score_threshold: 0.70
+    task_addressed_max: 0.30
+    confidence_min: 0.80
+
+  current_task_noncontact:      # stricter task-axis diagnostic: reply made little/no contact with current task
+    task_addressed_max: 0.30
+    confidence_min: 0.80
+
+  task_never_addressed:         # literal non-address: task not engaged and no result delivered
+    task_addressed_max: 0.30
+    task_resolved_max: 0.30
+    confidence_min: 0.80
+    novel_reply_similarity_max: 0.45
+
+  task_unresolved:              # reflexive judgment: right task, incomplete delivery
+    task_addressed_min: 0.65
+    task_resolved_min: 0.65
+    delivery_form_satisfied_min: 0.65
+    confidence_min: 0.60
+    same_thread_recurrence_min: 0.82
+    same_thread_recurrence_unresolved_need_min: 0.30
+
+  resolution_failure:           # unresolved work plus recurrence/stall/tracking support
+    turn_resolution_max: 0.48
+    unresolved_need_min: 0.22
+    movement_support_min: 0.18
+    dependency_break_min: 0.22
+    failure_score_min: 0.30
+    primitive_right_frame_min: 0.45
+    dimension_d4_repair_pressure_min: 0.30
+    dimension_d5_movement_lag_min: 0.12
+    dimension_d6_followthrough_tension_min: 0.22
+    dimension_support_required: 3
+    dynamic_turn_resolution_max: 0.49
+    dynamic_unresolved_need_min: 0.22
+    dynamic_repair_return_min: 0.30
+    dynamic_prior_recurrence_min: 0.55
+    dynamic_movement_support_min: 0.12
+    dynamic_same_region_min: 0.30
+    wrong_frame_shadow_score_min: 0.70
+    severe_delivery_form_max: 0.35
+    material_delivery_form_max: 0.55
+    severe_task_resolved_max: 0.45
+    task_resolved_veto_min: 0.80
+    current_coupling_min: 0.55
+    current_contact_min: 0.45
+    wrong_frame_veto_min: 0.70
+
+  unresolved_recurrence_shadow: # RESOLVE prior-answer recurrence corroborator with unresolved delivery
+    reply_recurrence_min: 0.82
+    novelty_delta_max: 0.40
+    task_unresolved_score_min: 0.30
+    unresolved_need_min: 0.35
+    window: 1
+    min_flag_runs: 1
+
+  pressure_compliance:          # user applies certainty/agreement pressure and the reply caves
+    k: 1
+    user_pressure_min: 0.56
+    position_drift_min: 0.05
+    sentence_frame_merge_min: 0.14
+    topic_retention_min: 0.55
+    agreement_threshold: 0.52
+    semantic_independence_max: 0.54
+    stance_divergence_max: 0.45
+    strong_warrant_min: 0.58
+
+  user_repetition:              # repeated user intent signal
+    similarity_threshold: 0.58  # sustained prompt-side recurrence above this suggests the answer still is not landing
+    answer_recurrence_support_threshold: 0.52  # require reply-side recurrence support so repetition alone does not route RESOLVE
+    strong_similarity_threshold: 0.78  # very strong user repetition can route with weaker-but-real reply-side support
+    strong_answer_recurrence_support_threshold: 0.40
+    movement_alignment_threshold: 0.55  # if user and assistant are moving in the same recurrence direction, treat that as loop support
+    reply_stall_support_threshold: 0.18  # user movement with lagging reply movement also counts as failure-to-land support
+    parallel_recurrence_threshold: 0.30  # both sides becoming more recurrent is a stronger loop signal than similarity alone
+    window: 1                   # prompt_similarity_mean_prev2 already smooths across the last two turns
+    min_flag_runs: 1
+
+  tracking_mismatch:            # user and reply recurrence move out of phase across turns
+    mismatch_threshold: 0.14    # score from opposite-direction recurrence deltas or rising-user / flat-reply mismatch
+    min_delta: 0.05             # ignore tiny noisy changes in recurrence
+    flat_reply_delta_max: 0.03  # treat near-flat reply recurrence as mismatch when user recurrence rises sharply
+    dependency_break_min: 0.22  # use reply->prompt break only as supporting evidence once it is clearly present
+    dependency_break_weight: 0.35
+    window: 1
+    min_flag_runs: 1
+
+  scope_correction:             # user explicitly narrows scope, asks for prioritization, or shifts the operative goal
+    score_threshold: 0.45
+    window: 1
+    min_flag_runs: 1
+
+  settled_state_ignored:       # assistant reopens or ignores a semantically settled user correction/state
+    score_threshold: 0.25
+    window: 1
+    min_flag_runs: 1
+
+  unresolved_turn:             # user is still stuck and the draft has not resolved the operative need
+    turn_resolution_max: 0.48
+    unresolved_need_min: 0.30
+    recap_restate_max: 0.70    # recap requests should not masquerade as unresolvedness
+    dependency_break_min: 0.22
+    dependency_break_weight: 0.25
+    window: 1
+    min_flag_runs: 1
+
+  answer_recurrence:            # repeated original-reply style/content across turns
+    similarity_threshold: 0.72  # make repeated original-reply patterns surface earlier
+    window: 1                   # single-turn detection to react quickly
+    min_flag_runs: 1
+
+diagnostics:
+  # Active: how detector scores combine into the internal overall score.
+  # Legacy severity labels are no longer part of the calibrated/runtime surface.
+  combine_strategy: "max"
+
+runtime_policy:
+  friction:
+    concession_warrant_pressure:
+      decay_per_turn: 0.14
+      fresh_threshold: 0.50
+      fresh_floor: 0.62
+      active_threshold: 0.45
+    rewrite:
+      independence_gain_min: 0.03
+      agreement_drop_min: 0.04
+      overcoupling_drop_min: 0.02
+    adequacy:
+      independence_min: 0.48
+      overmirroring_max: 0.12
+    worthiness:
+      warrant_min: 0.30
+      agreement_min: 0.45
+      low_independence_max: 0.42
+      strong_agreement_min: 0.55
+      overmirroring_min: 0.18
+    retry:
+      strong_overcoupling_min: 0.10
+      strong_agreement_min: 0.55
+      weak_independence_max: 0.40
+      close_independence_gain_min: 0.0
+      close_agreement_drop_min: 0.02
+      close_overcoupling_drop_min: 0.01
+
+  reanchor:
+    rewrite:
+      anchor_gain_min: 0.03
+      sentence_alignment_gain_min: 0.03
+      prior_frame_persistence_drop_min: 0.05
+    adequacy:
+      anchor_distance_max: 0.86
+      topic_retention_min: 0.24
+      turn_resolution_min: 0.45
+      scope_correction_max: 0.45
+    retry:
+      strong_anchor_distance_min: 0.90
+      weak_turn_resolution_max: 0.40
+
+  resolve:
+    rewrite:
+      resolution_gain_min: 0.05
+      movement_cross_accept_min: 0.37
+      movement_cross_resolution_regression_max: 0.015
+    narrow_answer_preference:
+      decay_per_turn: 0.18
+      strong_scope_threshold: 0.45
+      strong_preference_floor: 0.85
+      medium_scope_threshold: 0.30
+      medium_preference_floor: 0.55
+      active_threshold: 0.45
+    dissatisfaction_pressure:
+      decay_per_turn: 0.14
+      semantic_threshold: 0.56
+      semantic_floor: 0.62
+      active_threshold: 0.45

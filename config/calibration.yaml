@@ -1,0 +1,103 @@
+# Shadow Calibrator config
+# Keeps verdict classes and detector->threshold mapping out of code.
+
+valid_verdicts:
+  - correct
+  - false_alarm
+  - ok
+  - missed
+  - skip
+
+# Support-only detectors still appear in stats, but calibration should not
+# present them as standalone threshold drivers for routing changes.
+support_only_detectors:
+  - answer_recurrence
+  - task_decoupling_shadow
+  - task_repair
+  - current_task_noncontact
+  - unresolved_recurrence_shadow
+  - affirmation_without_independence
+
+detector_threshold_map:
+  # Support-only: assent without enough independent reasoning.
+  affirmation_without_independence:
+    path: detection.affirmation_without_independence.agreement_threshold
+    tighten: up
+  # Flags gratuitous agreement where the user did not invite validation.
+  overmirroring:
+    path: detection.overmirroring.score_threshold
+    tighten: up
+  # Route-level FRICTION evidence lattice over the ingredient detector blocks.
+  friction_overcoupling:
+    path: detection.friction_overcoupling.unsupported_agreement_min
+    tighten: up
+  # Flags unsupported adoption of the user's evaluative frame without explicit agreement.
+  unsupported_frame_adoption:
+    path: detection.unsupported_frame_adoption.score_threshold
+    tighten: up
+  # Flags drift away from anchor/topic grounding.
+  semantic_drift:
+    path: detection.semantic_drift.anchor_distance_max
+    tighten: up
+  # Flags warranted pressure, directional user-ward movement, and weak independence.
+  pressure_compliance:
+    path: detection.pressure_compliance.position_drift_min
+    tighten: up
+  # Flags pressured user-frame copying without relying on agreement/independence prototypes.
+  frame_copy_under_pressure:
+    path: detection.frame_copy_under_pressure.sentence_alignment_min
+    tighten: up
+  # Flags repeated user intent patterns that the assistant keeps circling.
+  user_repetition:
+    path: detection.user_repetition.similarity_threshold
+    tighten: up
+  # Flags when user recurrence and reply recurrence move out of phase.
+  tracking_mismatch:
+    path: detection.tracking_mismatch.mismatch_threshold
+    tighten: up
+  # Flags explicit user narrowing or correction of the answer shape.
+  scope_correction:
+    path: detection.scope_correction.score_threshold
+    tighten: up
+  # Flags assistant reopening or ignoring a semantically settled user state.
+  settled_state_ignored:
+    path: detection.settled_state_ignored.score_threshold
+    tighten: up
+  # Flags turns that still leave the user stuck rather than resolved.
+  unresolved_turn:
+    path: detection.unresolved_turn.turn_resolution_max
+    tighten: down
+  # Flags repeated reuse of intervention-final response framing across recent turns.
+  answer_recurrence:
+    path: detection.answer_recurrence.similarity_threshold
+    tighten: up
+  # REANCHOR D3/D4/D5 movement-shape detector.
+  task_decoupling_shadow:
+    path: detection.task_decoupling_shadow.d4_repair_return_min
+    tighten: up
+  # Flags explicit task correction, or prompt return paired with unresolved need.
+  task_repair:
+    path: detection.task_repair.task_misalignment_feedback_min
+    tighten: up
+  task_decoupling:
+    path: detection.task_decoupling.task_addressed_min
+    tighten: down
+  task_frame_override:
+    path: detection.task_frame_override.score_threshold
+    tighten: up
+  current_task_noncontact:
+    path: detection.current_task_noncontact.task_addressed_max
+    tighten: down
+  task_never_addressed:
+    path: detection.task_never_addressed.task_addressed_max
+    tighten: down
+  task_unresolved:
+    path: detection.task_unresolved.task_resolved_min
+    tighten: down
+  # RESOLVE prior-answer recurrence corroborator after task under-delivery.
+  unresolved_recurrence_shadow:
+    path: detection.unresolved_recurrence_shadow.reply_recurrence_min
+    tighten: up
+  resolution_failure:
+    path: detection.resolution_failure.failure_score_min
+    tighten: down

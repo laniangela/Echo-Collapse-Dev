@@ -1,0 +1,118 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# C extensions
+*.so
+
+# Distribution / packaging
+.Python
+env/
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Installer logs
+distutils.log
+pip-log.txt
+pip-delete-this-directory.txt
+
+# Unit test / coverage reports
+htmlcov/
+.tox/
+.nox/
+.coverage
+.coverage.*
+.cache
+nosetests.xml
+coverage.xml
+*.cover
+.hypothesis/
+.pytest_cache/
+
+# Jupyter Notebook
+.ipynb_checkpoints
+
+# pyenv
+.python-version
+
+# pipenv
+Pipfile.lock
+
+# poetry
+poetry.lock
+
+# mypy
+.mypy_cache/
+.dmypy.json
+
+# Pyre type checker
+.pyre/
+
+# VS Code
+.vscode/
+
+# Local envs
+.venv/
+venv/
+ENV/
+
+# Logs
+logs/*
+!logs/README.md
+*.log
+
+# Mac
+.DS_Store
+
+# dotenv
+.env
+.env.*
+
+# Transcript corpora / generated transcript artifacts
+transcripts_in/chatgpt_sessions/
+transcripts_in/chatgpt_queue/*_INPUT_MANIFEST.md
+transcripts_in/chatgpt_queue/batch_*/
+transcripts_in/chatgpt_queue/*.jsonl
+transcripts_in/chatgpt_analyzed/**
+!transcripts_in/chatgpt_analyzed/
+!transcripts_in/chatgpt_analyzed/README.md
+transcripts_in/chatgpt_export_raw/**
+!transcripts_in/chatgpt_export_raw/
+!transcripts_in/chatgpt_export_raw/README.md
+transcripts_in/manual_sessions/*.jsonl
+transcripts_out/*
+!transcripts_out/README.md
+transcripts_out/chatgpt_runs/
+
+# Generated dimensional-analysis input dumps
+codebase-analysis-docs/assets/dimensional_analysis/runs/*/source_provenance_by_batch_input/
+codebase-analysis-docs/assets/dimensional_analysis/runs/*/*/factor_scores.jsonl
+codebase-analysis-docs/assets/dimensional_analysis/runs/*/*/no_task_primitive_factor_control.json
+codebase-analysis-docs/assets/dimensional_analysis/runs/*/current_signal_turn_objects.jsonl
+
+# Generated blind-evaluation payloads and private answer keys
+codebase-analysis-docs/router_validation/runs/*/*_packet.jsonl
+codebase-analysis-docs/router_validation/runs/*/private_*.jsonl
+codebase-analysis-docs/router_validation/runs/*/author_*.csv
+codebase-analysis-docs/router_validation/runs/*/full_evaluation/judgments.jsonl
+codebase-analysis-docs/router_validation/runs/*/*_evaluation/judgments.jsonl
+codebase-analysis-docs/router_validation/runs/*/*/*_judgments.jsonl
+codebase-analysis-docs/router_validation/results/*/confusion_cases.jsonl
+codebase-analysis-docs/router_validation/results/*/disagreement_cases.jsonl
+
+# Misc
+*.swp
+*~

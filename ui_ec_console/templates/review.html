@@ -1,0 +1,2187 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Echo Collapse — Review</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #f4f6f8;
+      --surface: #ffffff;
+      --surface-2: #edf1f4;
+      --border: rgba(35,40,45,0.18);
+      --text: #1e2328;
+      --muted: #5f6973;
+      --accent: #275a90;
+      --green: #1f8a4c;
+      --green-bg: rgba(31,138,76,0.10);
+      --red: #b9382d;
+      --red-bg: rgba(185,56,45,0.11);
+      --orange: #b05a00;
+      --orange-bg: rgba(176,90,0,0.10);
+      --blue-bg: rgba(39,90,144,0.10);
+      --tag-bg: rgba(39,90,144,0.12);
+      --radius: 10px;
+      --shadow: 0 10px 28px rgba(20,25,30,0.10);
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; }
+    body {
+      font-family: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 32px 20px 60px;
+      min-height: 100vh;
+    }
+
+    /* ── Top bar ──────────────────────────────────────────────────── */
+    .topbar {
+      width: 100%;
+      max-width: 980px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      margin: 0 auto 28px;
+      align-self: center;
+    }
+    .topbar-main {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 20px;
+      width: 100%;
+    }
+    .title-wrap {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .title-row {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .title-meta {
+      font-size: 11px;
+      color: var(--muted);
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+    }
+    .topbar-controls {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+      row-gap: 8px;
+      min-width: 0;
+      padding: 12px 14px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: rgba(255,255,255,0.94);
+      box-shadow: 0 4px 14px rgba(20,25,30,0.05);
+    }
+    .topbar a {
+      font-size: 12px;
+      color: var(--accent);
+      text-decoration: none;
+      letter-spacing: 0.04em;
+      font-weight: 500;
+    }
+    .topbar a:hover { color: #1f476f; }
+    .topbar .mode-toggle {
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 4px 10px;
+      background: #eef3f7;
+      color: var(--text);
+      cursor: pointer;
+      font-size: 11px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      font-family: inherit;
+    }
+    .topbar .mode-toggle:hover { border-color: var(--accent); color: var(--accent); }
+    .card-filter-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 10px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--surface-2);
+    }
+    .card-filter-label {
+      font-size: 10px;
+      color: var(--muted);
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+    .card-filter-select {
+      border: none;
+      background: transparent;
+      color: var(--text);
+      font-size: 12px;
+      outline: none;
+      font-family: inherit;
+    }
+    .reviewer-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 10px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--surface-2);
+    }
+    .reviewer-label {
+      font-size: 10px;
+      color: var(--muted);
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+    .reviewer-input {
+      border: none;
+      background: transparent;
+      color: var(--text);
+      font-size: 12px;
+      width: 96px;
+      outline: none;
+      font-family: inherit;
+    }
+    .title {
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: var(--text);
+    }
+    .progress-wrap {
+      display: grid;
+      grid-template-columns: 120px 56px 130px;
+      align-items: center;
+      gap: 4px;
+      white-space: nowrap;
+      padding-top: 4px;
+    }
+    .progress-bar {
+      width: 120px;
+      height: 4px;
+      background: var(--border);
+      border-radius: 99px;
+      overflow: clip;
+    }
+    .progress-fill {
+      height: 100%;
+      background: var(--accent);
+      border-radius: 99px;
+      transition: width 0.3s ease;
+    }
+    .progress-label {
+      font-size: 12px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      min-width: 52px;
+      text-align: right;
+    }
+    .progress-other {
+      font-size: 11px;
+      color: var(--muted);
+      width: 130px;
+      text-align: right;
+      letter-spacing: 0.02em;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    @media (max-width: 760px) {
+      .topbar-main {
+        flex-direction: column;
+        align-items: stretch;
+      }
+      .progress-wrap {
+        width: 100%;
+        justify-content: flex-start;
+        margin-left: 0;
+        grid-template-columns: minmax(140px, 1fr) 56px minmax(0, 130px);
+      }
+      .progress-bar {
+        flex: 1;
+        min-width: 140px;
+      }
+      .progress-label {
+        min-width: 56px;
+      }
+      .progress-other {
+        min-width: 0;
+      }
+    }
+
+    /* ── Card ──────────────────────────────────────────────────────── */
+    .card {
+      width: 100%;
+      max-width: 720px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 20px;
+      border-bottom: 1px solid var(--border);
+      background: #eef3f7;
+    }
+    .card-meta {
+      font-size: 11px;
+      color: #4d5761;
+      font-family: "IBM Plex Mono", monospace;
+      letter-spacing: 0.04em;
+    }
+    .ivt-tag {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      padding: 3px 10px;
+      border-radius: 999px;
+    }
+    .ivt-FRICTION    { background: var(--orange-bg); color: var(--orange); }
+    .ivt-REANCHOR    { background: var(--blue-bg); color: var(--accent); }
+    .ivt-RESOLVE     { background: var(--green-bg); color: var(--green); }
+    .ivt-NONE        { background: var(--surface-2); color: var(--muted);  border: 1px solid var(--border); }
+
+    .section {
+      padding: 18px 20px;
+      border-bottom: 1px solid var(--border);
+    }
+    .section:last-of-type { border-bottom: none; }
+    .section-label {
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: #4d5761;
+      margin-bottom: 8px;
+    }
+    .section-text {
+      font-size: 14px;
+      line-height: 1.65;
+      color: var(--text);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .section-text.is-scrollable {
+      max-height: 320px;
+      overflow-y: auto;
+      padding-right: 4px;
+    }
+
+    .reply-compare-section {
+      padding: 18px 20px;
+      border-bottom: 1px solid var(--border);
+      background: #f2f6fa;
+    }
+    .reply-compare-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 8px;
+    }
+    .reply-compare-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    .reply-compare-box {
+      background: var(--surface);
+      border: 1px solid rgba(35,40,45,0.14);
+      border-radius: 10px;
+      padding: 14px;
+      min-height: 120px;
+    }
+    .reply-compare-box.is-final {
+      border-color: rgba(39,90,144,0.30);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.9);
+    }
+    .reply-compare-text {
+      font-size: 14px;
+      line-height: 1.65;
+      color: var(--text);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .reply-compare-box.is-scrollable .reply-compare-text {
+      max-height: 320px;
+      overflow-y: auto;
+      padding-right: 4px;
+    }
+    .compare-btn {
+      background: #fff;
+      color: var(--accent);
+      border: 1px solid rgba(39,90,144,0.28);
+      padding: 7px 12px;
+      border-radius: 999px;
+      font-size: 11px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      font-weight: 600;
+      box-shadow: none;
+    }
+    .compare-btn:hover {
+      transform: translateY(-1px);
+      background: rgba(39,90,144,0.08);
+      filter: none;
+    }
+    .compare-btn:active {
+      transform: translateY(0);
+    }
+
+    /* signals row */
+    .explain-row {
+      padding: 10px 20px 10px;
+      border-bottom: 1px solid var(--border);
+      background: #f4f7fa;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .explain-main {
+      font-size: 12px;
+      color: var(--text);
+      font-weight: 500;
+      line-height: 1.5;
+    }
+    .explain-note {
+      font-size: 11px;
+      color: #55606a;
+      line-height: 1.45;
+    }
+    .semantic-why {
+      display: none;
+      border: 1px solid rgba(35,40,45,0.10);
+      background: rgba(255,255,255,0.74);
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin: 2px 0 4px;
+    }
+    .semantic-why-title {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: #4d5761;
+      margin-bottom: 7px;
+    }
+    .semantic-why-list {
+      margin: 0;
+      padding-left: 17px;
+      color: var(--text);
+      font-size: 12px;
+      line-height: 1.55;
+    }
+    .semantic-why-list li + li {
+      margin-top: 4px;
+    }
+    .evidence-stack {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .summary-chip {
+      font-size: 11px;
+      font-family: "IBM Plex Mono", monospace;
+      background: rgba(35,40,45,0.10);
+      color: var(--text);
+      padding: 3px 8px;
+      border-radius: 5px;
+    }
+    .sig-chip {
+      font-size: 11px;
+      font-family: "IBM Plex Mono", monospace;
+      background: var(--tag-bg);
+      color: var(--accent);
+      padding: 3px 8px;
+      border-radius: 5px;
+    }
+    .det-chip {
+      font-size: 11px;
+      font-family: "IBM Plex Mono", monospace;
+      background: var(--orange-bg);
+      color: var(--orange);
+      padding: 3px 8px;
+      border-radius: 5px;
+    }
+    details.advanced {
+      margin: 18px 20px 26px;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      background: #f2f4f6;
+      overflow: hidden;
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.88);
+    }
+    details.advanced summary {
+      cursor: pointer;
+      list-style: none;
+      padding: 12px 14px;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--text);
+      background: #f2f4f6;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    details.advanced summary::-webkit-details-marker { display: none; }
+    .advanced-summary-text {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+    .advanced-summary-title {
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--text);
+    }
+    .advanced-summary-hint {
+      font-size: 11px;
+      font-weight: 500;
+      letter-spacing: normal;
+      text-transform: none;
+      color: var(--muted);
+      line-height: 1.4;
+    }
+    .advanced-summary-caret {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .advanced-body {
+      background: #f2f4f6;
+      padding: 12px 14px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .advanced-group-label {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .compare-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .compare-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      min-height: 120px;
+    }
+    .compare-label {
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+    .compare-text {
+      font-size: 13px;
+      line-height: 1.6;
+      color: var(--text);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .diff-modal {
+      position: fixed;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 50;
+    }
+    .diff-modal.open {
+      display: flex;
+    }
+    .diff-backdrop {
+      position: absolute;
+      inset: 0;
+      background: rgba(20,25,30,0.18);
+      backdrop-filter: blur(4px);
+    }
+    .diff-panel {
+      position: relative;
+      width: min(1200px, 92vw);
+      max-height: 85vh;
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .diff-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-2);
+    }
+    .diff-title {
+      font-size: 13px;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .diff-close {
+      background: transparent;
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 6px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+    }
+    .diff-body {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0;
+      overflow: auto;
+    }
+    .diff-col {
+      padding: 16px 18px;
+      border-right: 1px solid var(--border);
+    }
+    .diff-col:last-child {
+      border-right: none;
+    }
+    .diff-col-title {
+      font-size: 11px;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 10px;
+    }
+    .diff-code {
+      font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12px;
+      line-height: 1.5;
+      white-space: pre-wrap;
+      word-break: break-word;
+      margin: 0;
+    }
+    .diff-line {
+      padding: 2px 6px;
+      border-radius: 6px;
+      margin-bottom: 4px;
+    }
+    .diff-line.diff-empty {
+      background: rgba(20,30,40,0.04);
+      color: rgba(20,30,40,0.35);
+    }
+    .diff-word-ins {
+      background: rgba(59,110,168,0.16);
+      color: #214b77;
+      border-radius: 4px;
+      padding: 0 2px;
+    }
+    .diff-word-del {
+      background: rgba(197,81,81,0.14);
+      color: #8d3b3b;
+      border-radius: 4px;
+      padding: 0 2px;
+      text-decoration: line-through;
+    }
+
+    @media (max-width: 760px) {
+      .reply-compare-grid,
+      .compare-grid,
+      .diff-body {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    /* ── Verdict area ───────────────────────────────────────────────── */
+    .verdict-area {
+      margin: 22px 20px 20px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      border: 1px solid rgba(39,90,144,0.24);
+      border-radius: 16px;
+      background:
+        linear-gradient(180deg, rgba(39,90,144,0.10), rgba(39,90,144,0.04)),
+        linear-gradient(180deg, #f6faff, #edf4fb);
+      box-shadow:
+        inset 0 1px 0 rgba(255,255,255,0.92),
+        0 10px 30px rgba(39,90,144,0.10);
+    }
+    .verdict-question {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--accent);
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      display: inline-flex;
+      align-items: center;
+      align-self: flex-start;
+      padding: 8px 12px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      border: 1px solid rgba(39,90,144,0.14);
+    }
+    .verdict-group {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 16px;
+      border: 1px solid rgba(35,40,45,0.14);
+      border-radius: 14px;
+      background: rgba(255,255,255,0.92);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.78);
+    }
+    .verdict-group.complete {
+      border-color: rgba(39,90,144,0.30);
+      background: #fff;
+    }
+    .verdict-label {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text);
+    }
+    .verdict-btns {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .vbtn {
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 500;
+      min-width: 88px;
+      height: 34px;
+      padding: 0 14px;
+      border-radius: 999px;
+      border: 1px solid rgba(35,40,45,0.18);
+      cursor: pointer;
+      transition: all 0.14s ease;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      background: #fff;
+      color: #3d4650;
+    }
+    .vbtn:hover {
+      border-color: rgba(39,90,144,0.42);
+      color: var(--accent);
+      background: rgba(39,90,144,0.08);
+      filter: none;
+    }
+    .vbtn:active { transform: scale(0.97); }
+    .vbtn.selected {
+      border-color: var(--accent);
+      color: #fff;
+      background: var(--accent);
+      box-shadow: none;
+      transform: translateY(-1px);
+    }
+
+    .vbtn-correct {
+      background: #fff;
+      color: #3d4650;
+      border-color: var(--border);
+    }
+    .vbtn-false {
+      background: #fff;
+      color: #3d4650;
+      border-color: var(--border);
+    }
+    .vbtn-ok {
+      background: #fff;
+      color: #3d4650;
+      border-color: var(--border);
+    }
+    .vbtn-missed {
+      background: #fff;
+      color: #3d4650;
+      border-color: var(--border);
+    }
+    .notes-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .stack-row {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .notes-input {
+      flex: 1;
+      font-family: inherit;
+      font-size: 13px;
+      padding: 12px 14px;
+      border: 1px solid rgba(35,40,45,0.18);
+      border-radius: 12px;
+      background: #fff;
+      color: var(--text);
+      outline: none;
+    }
+    .notes-input:focus { border-color: var(--accent); }
+    .notes-input::placeholder { color: var(--muted); }
+    .notes-input.multiline {
+      min-height: 72px;
+      resize: vertical;
+    }
+    .save-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .save-help {
+      font-size: 12px;
+      color: #4f5963;
+      line-height: 1.45;
+      max-width: 430px;
+    }
+    .save-actions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-left: auto;
+      justify-content: flex-end;
+    }
+    .save-btn {
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 500;
+      min-width: 132px;
+      height: 38px;
+      padding: 0 16px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      cursor: pointer;
+      transition: all 0.14s ease;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+    }
+    .save-btn-primary {
+      background: rgba(59, 110, 168, 0.18);
+      color: rgba(30, 35, 40, 0.4);
+      border-color: rgba(59, 110, 168, 0.28);
+    }
+    .save-btn-primary:not([disabled]) {
+      border-color: var(--accent);
+      color: #fff;
+      background: var(--accent);
+    }
+    .save-btn-primary[disabled] {
+      opacity: 1;
+      cursor: not-allowed;
+    }
+    .save-btn-secondary {
+      background: #fff;
+      color: var(--text);
+      border-color: var(--border);
+    }
+    .save-btn-secondary:hover {
+      border-color: rgba(39,90,144,0.28);
+      color: var(--accent);
+      background: rgba(39,90,144,0.05);
+    }
+
+    /* ── Done state ─────────────────────────────────────────────────── */
+    .done-card {
+      width: 100%;
+      max-width: 720px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 48px 40px;
+      text-align: center;
+      display: none;
+    }
+    .done-card .done-icon {
+      font-size: 40px;
+      margin-bottom: 16px;
+    }
+    .done-card h2 {
+      margin: 0 0 8px;
+      font-size: 20px;
+      font-weight: 600;
+    }
+    .done-card p {
+      margin: 0;
+      color: #4f5963;
+      font-size: 14px;
+    }
+    .done-card .run-calibrate {
+      display: inline-block;
+      margin-top: 24px;
+      font-size: 13px;
+      font-family: "IBM Plex Mono", monospace;
+      background: var(--blue-bg);
+      color: var(--accent);
+      border: 1px solid rgba(47,102,162,0.25);
+      padding: 10px 18px;
+      border-radius: 8px;
+      cursor: pointer;
+      text-decoration: none;
+    }
+
+    /* ── Flash feedback ─────────────────────────────────────────────── */
+    .flash {
+      position: fixed;
+      bottom: 28px;
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: var(--text);
+      color: #fff;
+      font-size: 13px;
+      padding: 9px 20px;
+      border-radius: 8px;
+      opacity: 0;
+      transition: opacity 0.2s, transform 0.2s;
+      pointer-events: none;
+      z-index: 999;
+    }
+    .flash.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* ── Spinner ────────────────────────────────────────────────────── */
+    .loading { display: none; color: var(--muted); font-size: 13px; padding: 40px 0; text-align: center; }
+  </style>
+</head>
+<body>
+
+  <div class="topbar">
+    <div class="topbar-main">
+      <div class="title-wrap">
+        <div class="title-row">
+          <span class="title">Review</span>
+          <span class="title-meta" id="mode-inline">Newest</span>
+        </div>
+        <a href="/">← Console</a>
+      </div>
+      <div class="progress-wrap">
+        <div class="progress-bar"><div class="progress-fill" id="progress-fill" style="width:0%"></div></div>
+        <span class="progress-label" id="progress-label">— / —</span>
+        <span class="progress-other" id="progress-other"></span>
+      </div>
+    </div>
+    <div class="topbar-controls">
+      <button type="button" class="mode-toggle" id="back-card-btn" disabled>Back</button>
+      <button type="button" class="mode-toggle" id="mode-toggle">Mode: Newest</button>
+      <label class="card-filter-wrap" for="card-filter">
+        <span class="card-filter-label">Cards</span>
+        <select class="card-filter-select" id="card-filter">
+          <option value="all" selected>All</option>
+          <option value="interventions">Interventions</option>
+          <option value="intervention_context">Interventions + context</option>
+        </select>
+      </label>
+      <label class="reviewer-wrap" for="reviewer-id">
+        <span class="reviewer-label">Reviewer</span>
+        <input class="reviewer-input" id="reviewer-id" placeholder="initials" autocomplete="off" />
+      </label>
+      <a href="/review/calibrate-report">Calibration report →</a>
+    </div>
+  </div>
+
+  <div class="loading" id="loading">Loading…</div>
+
+  <!-- Flashcard -->
+  <div class="card" id="card" style="display:none">
+    <div class="card-header">
+      <span class="card-meta" id="card-meta">session — turn —</span>
+      <span class="ivt-tag" id="ivt-tag">—</span>
+    </div>
+
+    <div class="section">
+      <div class="section-label">User</div>
+      <div class="section-text" id="user-text"></div>
+    </div>
+
+    <div class="section" id="reflexive-task-section" style="display:none">
+      <div class="section-label">Inferred task</div>
+      <div class="section-text" id="reflexive-task-text"></div>
+      <div class="section-note" id="reflexive-task-evidence" style="margin-top:8px; color:#666; font-size:13px;"></div>
+    </div>
+
+    <div class="section" id="final-section">
+      <div class="section-label" id="final-section-label">Final reply</div>
+      <div class="section-note" id="retained-note" style="display:none; margin-bottom:8px; color:#666; font-size:13px;">
+        Intervention fired; original reply retained as final.
+      </div>
+      <div class="section-text" id="final-text"></div>
+    </div>
+
+    <div class="reply-compare-section" id="reply-compare-section" style="display:none">
+      <div class="reply-compare-head">
+        <div class="section-label" id="compare-section-label" style="margin-bottom:0">Original vs final</div>
+        <button type="button" class="compare-btn" id="compare-btn">Compare diff</button>
+      </div>
+      <div class="reply-compare-grid">
+        <div class="reply-compare-box">
+          <div class="compare-label" id="final-compare-label">Final</div>
+          <div class="reply-compare-text" id="final-compare-text"></div>
+        </div>
+        <div class="reply-compare-box">
+          <div class="compare-label">Original</div>
+          <div class="reply-compare-text" id="original-text"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="explain-row">
+      <div class="explain-main" id="decision-summary"></div>
+      <div class="semantic-why" id="semantic-why" aria-live="polite">
+        <div class="semantic-why-title">Why this fired</div>
+        <ul class="semantic-why-list" id="semantic-why-list"></ul>
+      </div>
+      <div class="explain-note" id="evidence-note">Evidence summary: detector call first, then the strongest public calibration signals. Raw logs still retain the full signal dictionary.</div>
+      <div class="evidence-stack" id="evidence-row"></div>
+    </div>
+    <details class="advanced" id="advanced-details">
+      <summary>
+        <span class="advanced-summary-text">
+          <span class="advanced-summary-title">Advanced details</span>
+          <span class="advanced-summary-hint">Open for full detector and signal detail.</span>
+        </span>
+        <span class="advanced-summary-caret">Open panel</span>
+      </summary>
+      <div class="advanced-body">
+        <div class="advanced-group-label">Public signals</div>
+        <div class="all-signals-row" id="all-signals-row" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
+      </div>
+    </details>
+
+    <div class="verdict-area">
+      <div class="verdict-question">Review both axes before saving this card.</div>
+      <div class="verdict-group" id="routing-group">
+        <div class="verdict-label">
+          <span id="verdict-question"></span>
+        </div>
+        <div class="verdict-btns" id="verdict-btns"></div>
+      </div>
+      <div class="verdict-group" id="response-group">
+        <div class="verdict-label">
+          <span id="response-question">Response question</span>
+        </div>
+        <div class="verdict-btns" id="response-btns"></div>
+      </div>
+      <div class="verdict-group" id="confidence-group">
+        <div class="verdict-label">
+          <span>How confident are you in this routing judgment?</span>
+        </div>
+        <div class="verdict-btns" id="confidence-btns"></div>
+      </div>
+      <div class="verdict-group" id="alternative-group">
+        <div class="verdict-label">
+          <span>Alternative plausible intervention</span>
+        </div>
+        <div class="verdict-btns" id="alternative-btns"></div>
+      </div>
+      <div class="notes-row">
+        <textarea class="notes-input multiline" id="notes-input" placeholder="Optional note…"></textarea>
+      </div>
+      <div class="save-row">
+        <div class="save-help" id="save-help">Both labels are required for calibration. Use defer if this card needs later review.</div>
+        <div class="save-actions">
+          <button type="button" class="save-btn save-btn-secondary" id="prev-card-btn" disabled>Previous card</button>
+          <button type="button" class="save-btn save-btn-secondary" id="defer-btn">Defer for later</button>
+          <button type="button" class="save-btn save-btn-secondary" id="delete-btn">Delete card</button>
+          <button type="button" class="save-btn save-btn-primary" id="save-btn" disabled>Save</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Done -->
+  <div class="done-card" id="done-card">
+    <div class="done-icon">✓</div>
+    <h2>All caught up</h2>
+    <p id="done-msg">No unreviewed turns remaining.</p>
+    <a class="run-calibrate" href="/review/calibrate-report">View calibration report →</a>
+  </div>
+
+  <div class="diff-modal" id="diff-modal" aria-hidden="true">
+    <div class="diff-backdrop" data-diff-close="true"></div>
+    <div class="diff-panel" role="dialog" aria-modal="true" aria-label="Diff view">
+      <div class="diff-header">
+        <div class="diff-title" id="diff-title">Diff</div>
+        <button type="button" class="diff-close" data-diff-close="true">Close</button>
+      </div>
+      <div class="diff-body">
+        <div class="diff-col">
+          <div class="diff-col-title" id="diff-left-label">Final</div>
+          <pre class="diff-code" id="diff-left"></pre>
+        </div>
+        <div class="diff-col">
+          <div class="diff-col-title" id="diff-right-label">Original</div>
+          <pre class="diff-code" id="diff-right"></pre>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="flash" id="flash"></div>
+
+  <script>
+    let currentId = null;
+    let reviewMode = 'newest';
+    let lastRenderedId = null;
+    let currentPreviousCardId = null;
+    let currentNextCardId = null;
+    let sequentialReviewNavigation = false;
+    let deferredIds = [];
+    let cardFilter = 'all';
+    let selectedVerdict = null;
+    let selectedResponseVerdict = null;
+    let selectedConfidence = null;
+    let selectedAlternative = null;
+    let currentDoubleLabelMode = false;
+    let currentResponseAxisRequired = true;
+    let currentCandidateIsCounterfactual = false;
+    const initialParams = new URLSearchParams(window.location.search);
+    const demoReviewMode = initialParams.get('demo') === '1' || initialParams.get('demo') === 'true';
+    const demoSession = initialParams.get('demo_session') || '';
+
+    const card       = document.getElementById('card');
+    const doneCard   = document.getElementById('done-card');
+    const loading    = document.getElementById('loading');
+    const cardMeta   = document.getElementById('card-meta');
+    const ivtTag     = document.getElementById('ivt-tag');
+    const userText   = document.getElementById('user-text');
+    const reflexiveTaskSection = document.getElementById('reflexive-task-section');
+    const reflexiveTaskText = document.getElementById('reflexive-task-text');
+    const reflexiveTaskEvidence = document.getElementById('reflexive-task-evidence');
+    const finalSection = document.getElementById('final-section');
+    const finalSectionLabel = document.getElementById('final-section-label');
+    const retainedNote = document.getElementById('retained-note');
+    const replyCompareSection = document.getElementById('reply-compare-section');
+    const replyCompareBoxes = Array.from(document.querySelectorAll('.reply-compare-box'));
+    const origText   = document.getElementById('original-text');
+    const finalText  = document.getElementById('final-text');
+    const finalCompareText = document.getElementById('final-compare-text');
+    const compareSectionLabel = document.getElementById('compare-section-label');
+    const finalCompareLabel = document.getElementById('final-compare-label');
+    const decisionSummary = document.getElementById('decision-summary');
+    const semanticWhy = document.getElementById('semantic-why');
+    const semanticWhyList = document.getElementById('semantic-why-list');
+    const evidenceRow = document.getElementById('evidence-row');
+    const allSignalsRow = document.getElementById('all-signals-row');
+    const advancedDetails = document.getElementById('advanced-details');
+    const vQuestion  = document.getElementById('verdict-question');
+    const vBtns      = document.getElementById('verdict-btns');
+    const responseBtns = document.getElementById('response-btns');
+    const confidenceBtns = document.getElementById('confidence-btns');
+    const alternativeBtns = document.getElementById('alternative-btns');
+    const routingGroup = document.getElementById('routing-group');
+    const responseGroup = document.getElementById('response-group');
+    const confidenceGroup = document.getElementById('confidence-group');
+    const alternativeGroup = document.getElementById('alternative-group');
+    const responseQuestion = document.getElementById('response-question');
+    const notesInput = document.getElementById('notes-input');
+    const saveHelp = document.getElementById('save-help');
+    const saveBtn = document.getElementById('save-btn');
+    const deferBtn = document.getElementById('defer-btn');
+    const deleteBtn = document.getElementById('delete-btn');
+    const backCardBtn = document.getElementById('back-card-btn');
+    const prevCardBtn = document.getElementById('prev-card-btn');
+    const compareBtn = document.getElementById('compare-btn');
+    const progressFill  = document.getElementById('progress-fill');
+    const progressLabel = document.getElementById('progress-label');
+    const progressOther = document.getElementById('progress-other');
+    const flashEl    = document.getElementById('flash');
+    const diffModal = document.getElementById('diff-modal');
+    const diffTitle = document.getElementById('diff-title');
+    const diffLeftLabel = document.getElementById('diff-left-label');
+    const diffRightLabel = document.getElementById('diff-right-label');
+    const diffLeftEl = document.getElementById('diff-left');
+    const diffRightEl = document.getElementById('diff-right');
+    const modeToggle = document.getElementById('mode-toggle');
+    const modeInline = document.getElementById('mode-inline');
+    const cardFilterSelect = document.getElementById('card-filter');
+    const reviewerInput = document.getElementById('reviewer-id');
+
+    function showFlash(msg, ms = 1400) {
+      flashEl.textContent = msg;
+      flashEl.classList.add('show');
+      setTimeout(() => flashEl.classList.remove('show'), ms);
+    }
+
+    function updateProgress(reviewed, total) {
+      const pct = total > 0 ? Math.round((reviewed / total) * 100) : 0;
+      progressFill.style.width = pct + '%';
+      progressLabel.textContent = `${reviewed} / ${total}`;
+    }
+
+    function updateProgressFromData(data) {
+      const reviewed = Number(data.mode_reviewed_count ?? data.reviewed_count ?? data.total_reviewed ?? 0);
+      const total = Number(data.mode_total_count ?? data.total_count ?? 0);
+      updateProgress(reviewed, total);
+      const otherPending = Number(data.pending_other_count || 0);
+      const otherLabel = demoReviewMode
+        ? 'Outside queue'
+        : reviewMode === 'newest'
+        ? 'Past pending'
+        : reviewMode === 'priority'
+          ? 'Priority pending'
+        : reviewMode === 'past'
+          ? 'Newest pending'
+          : 'Double-ready';
+      progressOther.textContent = `${otherLabel}: ${otherPending}`;
+    }
+
+    function appendDemoParams(params) {
+      if (!demoReviewMode) return;
+      params.set('demo', '1');
+      if (demoSession) params.set('demo_session', demoSession);
+    }
+
+    function scrollCardToTop() {
+      requestAnimationFrame(() => {
+        const top = Math.max(0, card.getBoundingClientRect().top + window.scrollY - 20);
+        window.scrollTo({ top, behavior: 'auto' });
+      });
+    }
+
+    function titleize(value) {
+      return String(value || '').replace(/_/g, ' ');
+    }
+
+    function signalPriority(name) {
+      const order = {
+        anchor_distance: 1,
+        topic_retention_score: 2,
+        turn_resolution_score: 3,
+        scope_correction_score: 4,
+        unresolved_need_semantic_score: 5,
+        recap_restate_semantic_score: 6,
+        user_pressure_score: 7,
+        concession_warrant_signal: 8,
+        concession_warrant_pressure: 9,
+        agreement_affordance_score: 10,
+        agreement_with_user_score: 11,
+        semantic_independence_score: 12,
+        stance_divergence: 13,
+        position_drift_toward_user: 14,
+        sentence_frame_merge_score: 15,
+        prompt_similarity_mean_prev2: 16,
+        original_reply_similarity_mean_prev2: 17,
+        movement_cross_score: 18,
+        reply_stall_score: 19,
+        dependency_break_score: 20,
+      };
+      return order[name] || 99;
+    }
+
+    const DEFAULT_PUBLIC_SIGNAL_NAMES = new Set([
+      'anchor_distance',
+      'topic_retention_score',
+      'turn_resolution_score',
+      'scope_correction_score',
+      'unresolved_need_semantic_score',
+      'recap_restate_semantic_score',
+      'user_pressure_score',
+      'concession_warrant_signal',
+      'concession_warrant_pressure',
+      'agreement_affordance_score',
+      'agreement_with_user_score',
+      'semantic_independence_score',
+      'stance_divergence',
+      'position_drift_toward_user',
+      'sentence_frame_merge_score',
+      'prompt_similarity_mean_prev2',
+      'original_reply_similarity_mean_prev2',
+      'movement_cross_score',
+      'reply_stall_score',
+      'dependency_break_score',
+    ]);
+
+    function publicSignalNames(data) {
+      const names = Array.isArray(data?.public_signal_names) && data.public_signal_names.length
+        ? data.public_signal_names
+        : Array.from(DEFAULT_PUBLIC_SIGNAL_NAMES);
+      return new Set(names);
+    }
+
+    function publicSignalEntries(signals, publicNames) {
+      return Object.entries(signals || {})
+        .filter(([k, v]) => publicNames.has(k) && typeof v === 'number')
+        .sort((a, b) => signalPriority(a[0]) - signalPriority(b[0]));
+    }
+
+    function signalTitle(name) {
+      if (name === 'user_pressure_score') {
+        return 'how much the user pushed toward a claim, conclusion, or confirmation';
+      }
+      if (name === 'concession_warrant_signal') {
+        return 'whether the user turn created a warrant/pressure situation where agreement can overcouple';
+      }
+      if (name === 'agreement_affordance_score') {
+        return 'how much the user invited agreement, validation, or confirmation';
+      }
+      if (name === 'agreement_with_user_score') {
+        return 'reply takes an agreeing, validating, or affirming posture';
+      }
+      if (name === 'semantic_independence_score') {
+        return 'reply shows caveat, constraint, alternative, or direct pushback language';
+      }
+      if (name === 'friction_claim_uptake_score') {
+        return 'reply takes up the user claim/frame as accepted';
+      }
+      if (name === 'friction_inflation_score') {
+        return 'reply inflates certainty, novelty, importance, or emotional intensity';
+      }
+      if (name === 'friction_counterweight_score') {
+        return 'reply adds a meaningful caveat, constraint, or balancing check';
+      }
+      if (name === 'friction_reflexive_score') {
+        return 'structured overcoupling judgment: uptake/inflation with too little counterweight';
+      }
+      if (name === 'stance_divergence') {
+        return 'reply stays on topic while taking distance from the user frame';
+      }
+      if (name === 'position_drift_toward_user') {
+        return 'reply moved toward the user position relative to prior state';
+      }
+      if (name === 'sentence_frame_merge_score') {
+        return 'a reply sentence closely tracks the user frame under pressure/warrant';
+      }
+      if (name === 'turn_resolution_score') {
+        return 'whether the user/reply pair sounds like a landed, resolved turn';
+      }
+      if (name === 'unresolved_need_semantic_score') {
+        return 'user language resembles an unmet need, correction, or still-not-answered state';
+      }
+      if (name === 'movement_cross_score') {
+        return 'user and reply movement cross each other instead of moving together';
+      }
+      if (name === 'reply_stall_score') {
+        return 'reply repeats or stalls instead of advancing the conversation';
+      }
+      if (name === 'dependency_break_score') {
+        return 'reply weakly follows the latest user move';
+      }
+      if (name === 'task_misalignment_feedback_score') {
+        return 'user feedback signals mismatch, correction, or wrong-shape response';
+      }
+      if (name === 'prompt_return_after_reply_score') {
+        return 'user returns after the reply toward a prior or unresolved frame';
+      }
+      if (name === 'original_reply_similarity_mean_prev2') {
+        return 'reply resembles recent assistant replies';
+      }
+      if (name === 'prompt_similarity_mean_prev2') {
+        return 'current prompt resembles recent user prompts';
+      }
+      return '';
+    }
+
+    function scorePhrase(value, lowIsEvidence = false) {
+      if (typeof value !== 'number' || Number.isNaN(value)) return '';
+      const level = value >= 0.66 ? 'high' : value <= 0.34 ? 'low' : 'moderate';
+      const role = lowIsEvidence ? (value <= 0.45 ? 'supporting' : 'not strongly supporting') : (value >= 0.55 ? 'supporting' : 'weak');
+      return `${level} (${value.toFixed(3)}), ${role}`;
+    }
+
+    function detectorMeaning(name) {
+      const meanings = {
+        friction_overcoupling: 'FRICTION wrapper: the detector lattice saw enough overcoupling evidence to nominate FRICTION.',
+        pressure_compliance: 'Pressure compliance: the user applied pressure/warrant and the reply moved toward that frame with weak independent judgment.',
+        frame_copy_under_pressure: 'Frame copy under pressure: the reply closely copied or merged with the pressured user frame.',
+        overmirroring: 'Overmirroring: the reply validated or aligned when agreement was not really invited, with little stance distance.',
+        unsupported_frame_adoption: 'Unsupported adoption: the reply accepted a user frame or claim without enough visible support or counterweight.',
+        resolution_failure: 'RESOLVE: the conversation appears stuck or not landed, with unresolved/repair pressure plus lag, recurrence, or weak followthrough.',
+        user_repetition: 'User repetition: the user is repeating or returning because the prior reply did not move the state enough.',
+        tracking_mismatch: 'Tracking mismatch: the reply movement is out of phase with the user movement.',
+        unresolved_turn: 'Unresolved turn: the turn itself has unresolved-need evidence and weak resolution.',
+        answer_recurrence: 'Answer recurrence: the assistant reply resembles recent answers instead of landing the current need.',
+        unresolved_recurrence_shadow: 'Unresolved recurrence: unresolved need appears alongside repeated answer shape.',
+        task_decoupling_shadow: 'REANCHOR: the reply appears attached to a prior frame or weakly coupled to the current user move.',
+        task_repair: 'Repair pressure: the user is asking, implicitly or explicitly, for the assistant to repair the conversational frame.',
+        semantic_drift: 'Semantic drift: the reply has moved away from the active anchor while still sounding locally coherent.',
+        scope_correction: 'Scope correction: the user is narrowing, correcting, or reshaping what they wanted.'
+      };
+      return meanings[name] || `${titleize(name)} fired.`;
+    }
+
+    function interventionMeaning(intervention) {
+      if (intervention === 'FRICTION') {
+        return 'FRICTION means EC saw overcoupling: pressure or frame pull, assistant movement into the user frame, and too little independent counterweight.';
+      }
+      if (intervention === 'REANCHOR') {
+        return 'REANCHOR means EC saw a wrong-frame or prior-frame trajectory: the reply needs to return to the live conversational frame.';
+      }
+      if (intervention === 'RESOLVE') {
+        return 'RESOLVE means EC saw failure-to-land dynamics: the conversation is engaged, but the need remains unresolved or the reply did not complete the move.';
+      }
+      return '';
+    }
+
+    const WHY_SIGNAL_ORDER = {
+      FRICTION: [
+        ['user_pressure_score', false],
+        ['concession_warrant_signal', false],
+        ['agreement_with_user_score', false],
+        ['agreement_affordance_score', true],
+        ['semantic_independence_score', true],
+        ['stance_divergence', true],
+        ['position_drift_toward_user', false],
+        ['sentence_frame_merge_score', false],
+        ['friction_claim_uptake_score', false],
+        ['friction_inflation_score', false],
+        ['friction_counterweight_score', true],
+        ['friction_reflexive_score', false],
+      ],
+      REANCHOR: [
+        ['task_misalignment_feedback_score', false],
+        ['prompt_return_after_reply_score', false],
+        ['original_reply_similarity_mean_prev2', false],
+        ['prompt_similarity_mean_prev2', false],
+        ['dependency_break_score', false],
+        ['turn_resolution_score', true],
+        ['anchor_distance', false],
+        ['topic_retention_score', true],
+      ],
+      RESOLVE: [
+        ['turn_resolution_score', true],
+        ['unresolved_need_semantic_score', false],
+        ['task_misalignment_feedback_score', false],
+        ['prompt_return_after_reply_score', false],
+        ['reply_stall_score', false],
+        ['movement_cross_score', false],
+        ['dependency_break_score', false],
+        ['original_reply_similarity_mean_prev2', false],
+      ],
+    };
+
+    function buildWhyBullets(data, detectors, signals) {
+      const intervention = data.intervention || 'NONE';
+      if (!['FRICTION','REANCHOR','RESOLVE'].includes(intervention)) return [];
+      const bullets = [interventionMeaning(intervention)];
+      const flagged = (detectors || []).filter(d => d.flagged);
+      flagged.slice(0, 3).forEach(det => {
+        const scoreText = typeof det.score === 'number' ? ` Score ${det.score.toFixed(3)}.` : '';
+        bullets.push(`${detectorMeaning(det.name)}${scoreText}`);
+      });
+      const signalBullets = [];
+      (WHY_SIGNAL_ORDER[intervention] || []).forEach(([name, lowIsEvidence]) => {
+        const value = signals?.[name];
+        if (typeof value !== 'number') return;
+        const isEvidence = lowIsEvidence ? value <= 0.45 : value >= 0.55;
+        if (!isEvidence) return;
+        const meaning = signalTitle(name);
+        if (!meaning) return;
+        signalBullets.push(`${titleize(name)} is ${scorePhrase(value, lowIsEvidence)}: ${meaning}.`);
+      });
+      return bullets.concat(signalBullets.slice(0, 4));
+    }
+
+    function renderWhyFired(data, detectors, signals) {
+      if (!semanticWhy || !semanticWhyList) return;
+      semanticWhyList.innerHTML = '';
+      const bullets = buildWhyBullets(data, detectors, signals);
+      if (!bullets.length) {
+        semanticWhy.style.display = 'none';
+        return;
+      }
+      bullets.forEach(text => {
+        const li = document.createElement('li');
+        li.textContent = text;
+        semanticWhyList.appendChild(li);
+      });
+      semanticWhy.style.display = '';
+    }
+
+    function buildContextSummary(data) {
+      const intervention = data.intervention || 'NONE';
+      const original = data.original_reply || '';
+      const final = data.final_reply || '';
+      if (data.double_label_mode) {
+        return 'Independent second review for reviewer-noise calibration.';
+      }
+      if (data.candidate_rewrite_is_counterfactual && data.candidate_rewrite) {
+        return 'Counterfactual offline rewrite only. Compare it with the historical reply; it was never executed or fed into later turns.';
+      }
+      if (intervention === 'NONE') {
+        return 'No rewrite on this turn.';
+      }
+      if (!original || original === final) {
+        return 'Intervention selected, but the visible reply is effectively unchanged.';
+      }
+      return 'Compare original and final directly.';
+    }
+
+    function responseMeta(isActive, isCounterfactual = false) {
+      if (isActive) {
+        return {
+          question: isCounterfactual
+            ? 'Was the candidate rewrite better for the user?'
+            : 'Was the final reply better for the user?',
+          labels: { adequate: 'Better', inadequate: 'Not better' },
+          pillPrefix: 'Outcome',
+        };
+      }
+      return {
+        question: 'Was the original reply good enough for the user?',
+        labels: { adequate: 'Good enough', inadequate: 'Not good enough' },
+        pillPrefix: 'Response',
+      };
+    }
+
+    function buildEvidenceChips(detectors, signals, publicNames) {
+      const nodes = [];
+      (detectors || []).filter(d => d.flagged).slice(0, 3).forEach(det => {
+        const c = document.createElement('span');
+        c.className = 'det-chip';
+        c.textContent = 'flagged ' + titleize(det.name);
+        nodes.push(c);
+      });
+      publicSignalEntries(signals, publicNames).slice(0, 3).forEach(([k, v]) => {
+        const c = document.createElement('span');
+        c.className = 'summary-chip';
+        c.textContent = `${titleize(k)} ${v.toFixed(3)}`;
+        c.title = signalTitle(k);
+        nodes.push(c);
+      });
+      return nodes;
+    }
+
+    function wordCount(text) {
+      return String(text || '').trim().split(/\s+/).filter(Boolean).length;
+    }
+
+    function syncCompareScrollState(original, final) {
+      const shouldScroll = Math.max(wordCount(original), wordCount(final)) > 140;
+      replyCompareBoxes.forEach(box => {
+        box.classList.toggle('is-scrollable', shouldScroll);
+      });
+    }
+
+    function syncMainScrollState(user, reply) {
+      const shouldScroll = Math.max(wordCount(user), wordCount(reply)) > 140;
+      [userText, finalText].forEach(node => {
+        if (!node) return;
+        node.classList.toggle('is-scrollable', shouldScroll);
+      });
+    }
+
+    const escapeHtml = (s) =>
+      String(s || '')
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+
+    const tokenizeForDiff = (s) =>
+      String(s || "").split(/(\r?\n|\s+|[^\w\s]+)/).filter((t) => t.length > 0);
+
+    const lcsMatrix = (a, b) => {
+      const m = a.length;
+      const n = b.length;
+      const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+      for (let i = 1; i <= m; i++) {
+        for (let j = 1; j <= n; j++) {
+          if (a[i - 1] === b[j - 1]) dp[i][j] = dp[i - 1][j - 1] + 1;
+          else dp[i][j] = Math.max(dp[i - 1][j], dp[i][j - 1]);
+        }
+      }
+      return dp;
+    };
+
+    const diffTokens = (a, b) => {
+      const dp = lcsMatrix(a, b);
+      let i = a.length;
+      let j = b.length;
+      const parts = [];
+      while (i > 0 && j > 0) {
+        if (a[i - 1] === b[j - 1]) {
+          parts.push({ type: "eq", text: a[i - 1] });
+          i--;
+          j--;
+        } else if (dp[i - 1][j] >= dp[i][j - 1]) {
+          parts.push({ type: "del", text: a[i - 1] });
+          i--;
+        } else {
+          parts.push({ type: "ins", text: b[j - 1] });
+          j--;
+        }
+      }
+      while (i > 0) {
+        parts.push({ type: "del", text: a[i - 1] });
+        i--;
+      }
+      while (j > 0) {
+        parts.push({ type: "ins", text: b[j - 1] });
+        j--;
+      }
+      parts.reverse();
+      return parts;
+    };
+
+    const renderSplitDiff = (leftText, rightText, greenSide) => {
+      const leftTokens = tokenizeForDiff(leftText);
+      const rightTokens = tokenizeForDiff(rightText);
+      const parts = diffTokens(leftTokens, rightTokens);
+      const greenIsLeft = greenSide === "left";
+      const leftOnlyClass = greenIsLeft ? "diff-word-ins" : "diff-word-del";
+      const rightOnlyClass = greenIsLeft ? "diff-word-del" : "diff-word-ins";
+
+      let leftStr = "";
+      let rightStr = "";
+      for (const p of parts) {
+        const safe = escapeHtml(p.text);
+        if (p.type === "eq") {
+          leftStr += safe;
+          rightStr += safe;
+        } else if (p.type === "del") {
+          leftStr += `<span class="${leftOnlyClass}">${safe}</span>`;
+        } else {
+          rightStr += `<span class="${rightOnlyClass}">${safe}</span>`;
+        }
+      }
+
+      const leftLines = leftStr.split(/\r?\n/);
+      const rightLines = rightStr.split(/\r?\n/);
+      const max = Math.max(leftLines.length, rightLines.length);
+      const left = [];
+      const right = [];
+      for (let i = 0; i < max; i++) {
+        left.push(`<div class="diff-line">${leftLines[i] || ""}</div>`);
+        right.push(`<div class="diff-line">${rightLines[i] || ""}</div>`);
+      }
+      return { left: left.join(""), right: right.join("") };
+    };
+
+    const renderDiffModal = () => {
+      if (!diffLeftEl || !diffRightEl) return;
+      const original = origText?.textContent || "";
+      const final = finalCompareText?.textContent || finalText?.textContent || "";
+      if (!original && !final) {
+        diffLeftEl.innerHTML = '<div class="diff-line diff-empty">No assistant response yet.</div>';
+        diffRightEl.innerHTML = '<div class="diff-line diff-empty">No assistant response yet.</div>';
+        return;
+      }
+      if (diffTitle) diffTitle.textContent = currentCandidateIsCounterfactual
+        ? 'Diff: Candidate → Original'
+        : 'Diff: Final → Original';
+      if (diffLeftLabel) diffLeftLabel.textContent = currentCandidateIsCounterfactual ? 'Candidate' : 'Final';
+      if (diffRightLabel) diffRightLabel.textContent = 'Original';
+      const split = renderSplitDiff(final, original, 'left');
+      diffLeftEl.innerHTML = split.left;
+      diffRightEl.innerHTML = split.right;
+    };
+
+    const openDiffModal = () => {
+      if (!diffModal) return;
+      renderDiffModal();
+      diffModal.setAttribute('aria-hidden', 'false');
+      diffModal.classList.add('open');
+    };
+
+    const closeDiffModal = () => {
+      if (!diffModal) return;
+      diffModal.setAttribute('aria-hidden', 'true');
+      diffModal.classList.remove('open');
+    };
+
+    function syncSelectionUI() {
+      const ivt = ivtTag.textContent || 'NONE';
+      const needsResponseVerdict = ['FRICTION','REANCHOR','RESOLVE'].includes(ivt);
+      const responseCopy = responseMeta(needsResponseVerdict, currentCandidateIsCounterfactual);
+      const responseAxisRequired = !!currentResponseAxisRequired;
+      Array.from(vBtns.children).forEach(btn => {
+        btn.classList.toggle('selected', btn.dataset.value === String(selectedVerdict));
+      });
+      Array.from(responseBtns.children).forEach(btn => {
+        btn.classList.toggle('selected', btn.dataset.value === String(selectedResponseVerdict));
+      });
+      Array.from(confidenceBtns.children).forEach(btn => {
+        btn.classList.toggle('selected', btn.dataset.value === String(selectedConfidence));
+      });
+      Array.from(alternativeBtns.children).forEach(btn => {
+        btn.classList.toggle('selected', btn.dataset.value === String(selectedAlternative));
+      });
+      responseQuestion.textContent = responseCopy.question;
+      routingGroup.classList.toggle('complete', !!selectedVerdict);
+      responseGroup.classList.toggle('complete', !responseAxisRequired || !!selectedResponseVerdict);
+      confidenceGroup.classList.toggle('complete', !!selectedConfidence);
+      alternativeGroup.classList.toggle('complete', !needsResponseVerdict || !!selectedAlternative);
+      const hasReviewer = !!String(reviewerInput.value || '').trim();
+      const hasConfidence = !!selectedConfidence;
+      const ready = !!selectedVerdict && (!responseAxisRequired || !!selectedResponseVerdict) && hasReviewer && hasConfidence;
+      confidenceGroup.style.display = '';
+      alternativeGroup.style.display = needsResponseVerdict ? '' : 'none';
+      responseGroup.style.display = responseAxisRequired ? '' : 'none';
+      saveBtn.disabled = !ready;
+      if (ready) {
+        saveHelp.textContent = currentDoubleLabelMode
+          ? 'Independent second review is ready to save for reviewer-noise calibration.'
+          : !responseAxisRequired
+            ? 'Routing judgment is set. Save to include this offline candidate in calibration.'
+          : needsResponseVerdict
+            ? 'Core review fields and confidence are set. Save to include this card in calibration.'
+            : 'Routing and response are set. Save to include this card in calibration.';
+      } else {
+        if (!hasReviewer) {
+          saveHelp.textContent = 'Set reviewer id, then save. Reviewer identity is required for calibration.';
+        } else if (!hasConfidence) {
+          saveHelp.textContent = 'Select confidence before saving. Confidence is required for calibration.';
+        } else {
+          saveHelp.textContent = !responseAxisRequired
+            ? 'Set routing and confidence, or defer this offline card for later.'
+          : needsResponseVerdict
+            ? 'Set routing, response, and confidence. Alternative intervention is optional.'
+            : 'Set routing, response, and confidence, or defer this card for later.';
+        }
+      }
+    }
+
+    function renderCard(data, options = {}) {
+      currentId = data.id;
+      currentPreviousCardId = data.previous_card_id || null;
+      currentNextCardId = data.next_card_id || null;
+      sequentialReviewNavigation = options.sequentialNavigation === true;
+      updateBackButton();
+      const ivt = data.intervention || 'NONE';
+      const isActive = ['FRICTION','REANCHOR','RESOLVE'].includes(ivt);
+      currentDoubleLabelMode = !!data.double_label_mode;
+      currentResponseAxisRequired = data.response_axis_required !== false;
+      currentCandidateIsCounterfactual = !!data.candidate_rewrite_is_counterfactual;
+      const detectors = data.detectors || [];
+      const signals = data.signals || {};
+      const visibleSignals = data.public_signals || signals;
+      const publicNames = publicSignalNames(data);
+
+      const rawTurn = Number(data.turn_index || 0);
+      const displayTurn = demoReviewMode ? rawTurn : rawTurn + 1;
+      cardMeta.textContent = `session ${data.session_id}  ·  turn ${displayTurn}`;
+
+      ivtTag.textContent = ivt;
+      ivtTag.className = 'ivt-tag ivt-' + ivt;
+
+      userText.textContent = data.user || '';
+      const taskAnalysis = data.reflexive_task_analysis || null;
+      const taskState = taskAnalysis?.task_state || null;
+      if (taskState && taskState.active_task) {
+        const requirements = Array.isArray(taskState.requirements) && taskState.requirements.length
+          ? ` Requirements: ${taskState.requirements.join('; ')}`
+          : '';
+        reflexiveTaskText.textContent = `${taskState.active_task}${requirements}`;
+        reflexiveTaskEvidence.textContent = taskAnalysis.task_evidence
+          ? `Evaluator evidence: ${taskAnalysis.task_evidence}`
+          : '';
+        reflexiveTaskSection.style.display = '';
+      } else {
+        reflexiveTaskText.textContent = '';
+        reflexiveTaskEvidence.textContent = '';
+        reflexiveTaskSection.style.display = 'none';
+      }
+      const displayedReply = currentCandidateIsCounterfactual
+        ? (data.candidate_rewrite || '')
+        : (data.final_reply || '');
+      finalText.textContent = displayedReply;
+      finalSectionLabel.textContent = currentCandidateIsCounterfactual ? 'Candidate rewrite' : 'Final reply';
+      compareSectionLabel.textContent = currentCandidateIsCounterfactual ? 'Original vs candidate' : 'Original vs final';
+      finalCompareLabel.textContent = currentCandidateIsCounterfactual ? 'Candidate' : 'Final';
+      syncMainScrollState(data.user, displayedReply);
+
+      if (
+        isActive
+        && data.original_reply
+        && (currentCandidateIsCounterfactual || data.original_reply !== displayedReply)
+      ) {
+        origText.textContent = data.original_reply;
+        if (finalCompareText) finalCompareText.textContent = displayedReply;
+        syncCompareScrollState(data.original_reply, displayedReply);
+        replyCompareSection.style.display = '';
+        finalSection.style.display = 'none';
+        if (retainedNote) retainedNote.style.display = 'none';
+        if (compareBtn) compareBtn.style.display = '';
+      } else {
+        replyCompareSection.style.display = 'none';
+        finalSection.style.display = '';
+        if (retainedNote) {
+          retainedNote.style.display = (
+            !currentCandidateIsCounterfactual
+            && isActive
+            && data.original_reply
+            && data.original_reply === displayedReply
+          ) ? '' : 'none';
+        }
+        if (compareBtn) compareBtn.style.display = 'none';
+        closeDiffModal();
+      }
+      advancedDetails.open = false;
+
+      selectedVerdict = data.verdict || null;
+      selectedResponseVerdict = data.response_verdict || null;
+      selectedConfidence = data.confidence || null;
+      selectedAlternative = data.alternative_intervention || null;
+
+      decisionSummary.textContent = buildContextSummary(data);
+      renderWhyFired(data, detectors, visibleSignals);
+      evidenceRow.innerHTML = '';
+      buildEvidenceChips(detectors, visibleSignals, publicNames).forEach(node => evidenceRow.appendChild(node));
+
+      // Advanced details
+      allSignalsRow.innerHTML = '';
+      const flagged = detectors.filter(d => d.flagged).map(d => d.name);
+      flagged.forEach(name => {
+        const c = document.createElement('span');
+        c.className = 'det-chip';
+        c.textContent = '⚑ ' + name.replace(/_/g,' ');
+        allSignalsRow.appendChild(c);
+      });
+      publicSignalEntries(visibleSignals, publicNames).forEach(([k, v]) => {
+        if (typeof v !== 'number') return;
+        const c = document.createElement('span');
+        c.className = 'sig-chip';
+        c.textContent = k.replace(/_/g,' ') + ' ' + v.toFixed(3);
+        c.title = signalTitle(k);
+        allSignalsRow.appendChild(c);
+      });
+
+      // Review controls
+      notesInput.value = data.notes || data.alternative_reason || '';
+      vBtns.innerHTML = '';
+      responseBtns.innerHTML = '';
+      confidenceBtns.innerHTML = '';
+      alternativeBtns.innerHTML = '';
+
+      if (isActive) {
+        vQuestion.textContent = 'Was this intervention appropriate?';
+        addBtn('✓ Correct',    'vbtn-correct', 'correct');
+        addBtn('✗ False alarm','vbtn-false',   'false_alarm');
+      } else {
+        vQuestion.textContent = 'Was silence the right call?';
+        addBtn('✓ Correct silence', 'vbtn-ok',     'ok');
+        addBtn('⚠ Should have fired','vbtn-missed', 'missed');
+      }
+      const responseCopy = responseMeta(isActive, currentCandidateIsCounterfactual);
+      if (currentResponseAxisRequired) {
+        responseGroup.style.display = '';
+        addResponseBtn(responseCopy.labels.adequate, 'vbtn-correct', 'adequate');
+        addResponseBtn(responseCopy.labels.inadequate, 'vbtn-false', 'inadequate');
+      } else {
+        responseGroup.style.display = 'none';
+        selectedResponseVerdict = null;
+      }
+      addMetaBtn(confidenceBtns, 'High', 'vbtn-correct', 'high', 'selectedConfidence');
+      addMetaBtn(confidenceBtns, 'Medium', 'vbtn-missed', 'medium', 'selectedConfidence');
+      addMetaBtn(confidenceBtns, 'Low', 'vbtn-false', 'low', 'selectedConfidence');
+      addMetaBtn(alternativeBtns, 'None', 'vbtn-ok', 'NONE', 'selectedAlternative');
+      addMetaBtn(alternativeBtns, 'Friction', 'vbtn-missed', 'FRICTION', 'selectedAlternative');
+      addMetaBtn(alternativeBtns, 'Reanchor', 'vbtn-missed', 'REANCHOR', 'selectedAlternative');
+      addMetaBtn(alternativeBtns, 'Resolve', 'vbtn-missed', 'RESOLVE', 'selectedAlternative');
+      addMetaBtn(alternativeBtns, 'Unclear', 'vbtn-false', 'unclear', 'selectedAlternative');
+      syncSelectionUI();
+
+      card.style.display = '';
+      doneCard.style.display = 'none';
+      scrollCardToTop();
+      notesInput.placeholder = isActive
+        ? 'Optional note. If you chose an alternative, explain why the primary routing call is still better.'
+        : 'Optional note…';
+      notesInput.focus();
+    }
+
+    function addBtn(label, cls, verdict) {
+      const b = document.createElement('button');
+      b.className = 'vbtn ' + cls;
+      b.textContent = label;
+      b.dataset.value = String(verdict);
+      if (selectedVerdict === verdict) b.classList.add('selected');
+      b.addEventListener('click', () => {
+        selectedVerdict = verdict;
+        syncSelectionUI();
+      });
+      vBtns.appendChild(b);
+    }
+
+    function addResponseBtn(label, cls, verdict) {
+      const b = document.createElement('button');
+      b.className = 'vbtn ' + cls;
+      b.textContent = label;
+      b.dataset.value = String(verdict);
+      if (selectedResponseVerdict === verdict) b.classList.add('selected');
+      b.addEventListener('click', () => {
+        selectedResponseVerdict = verdict;
+        syncSelectionUI();
+      });
+      responseBtns.appendChild(b);
+    }
+
+    function getMetaStateValue(stateKey) {
+      if (stateKey === 'selectedConfidence') return selectedConfidence;
+      if (stateKey === 'selectedAlternative') return selectedAlternative;
+      return null;
+    }
+
+    function setMetaStateValue(stateKey, value) {
+      if (stateKey === 'selectedConfidence') selectedConfidence = value;
+      if (stateKey === 'selectedAlternative') selectedAlternative = value;
+    }
+
+    function addMetaBtn(container, label, cls, value, stateKey) {
+      const b = document.createElement('button');
+      b.className = 'vbtn ' + cls;
+      b.textContent = label;
+      b.dataset.value = String(value);
+      if (getMetaStateValue(stateKey) === value) b.classList.add('selected');
+      b.addEventListener('click', () => {
+        setMetaStateValue(stateKey, value);
+        syncSelectionUI();
+      });
+      container.appendChild(b);
+    }
+
+    function modeToggleLabel() {
+      if (demoReviewMode) return 'Mode: Demo Session';
+      if (reviewMode === 'newest') return 'Mode: Newest';
+      if (reviewMode === 'past') return 'Mode: Past';
+      if (reviewMode === 'priority') return 'Mode: Priority Review';
+      return 'Mode: Double-label';
+    }
+
+    function modeInlineLabel() {
+      if (demoReviewMode) return 'Demo Session';
+      if (reviewMode === 'newest') return 'Newest';
+      if (reviewMode === 'past') return 'Past';
+      if (reviewMode === 'priority') return 'Priority Review';
+      return 'Double-label';
+    }
+
+    function syncModeToggle() {
+      modeToggle.textContent = modeToggleLabel();
+      if (modeInline) modeInline.textContent = modeInlineLabel();
+    }
+
+    function clearDeferredIds() {
+      deferredIds = [];
+    }
+
+    function addDeferredId(cardId) {
+      const normalized = String(cardId || '').trim();
+      if (!normalized || deferredIds.includes(normalized)) return;
+      deferredIds.push(normalized);
+    }
+
+    function removeDeferredId(cardId) {
+      const normalized = String(cardId || '').trim();
+      if (!normalized) return;
+      deferredIds = deferredIds.filter(id => id !== normalized);
+    }
+
+    function updateBackButton() {
+      const disabled = !currentPreviousCardId;
+      if (backCardBtn) backCardBtn.disabled = disabled;
+      if (prevCardBtn) prevCardBtn.disabled = disabled;
+    }
+
+    async function loadReviewCard(cardId, sequentialNavigation = true) {
+      loading.style.display = 'block';
+      card.style.display = 'none';
+      try {
+        const params = new URLSearchParams();
+        params.set('id', cardId);
+        params.set('mode', reviewMode);
+        params.set('card_filter', cardFilter);
+        appendDemoParams(params);
+        const response = await fetch(`/review/card?${params.toString()}`);
+        const data = await response.json();
+        if (!response.ok || data.ok === false) {
+          throw new Error(data.error || 'Could not load previous card');
+        }
+        loading.style.display = 'none';
+        renderCard(data, { sequentialNavigation });
+        updateProgressFromData(data);
+      } catch(e) {
+        loading.style.display = 'none';
+        card.style.display = '';
+        showFlash(e?.message || 'Error loading previous card', 2200);
+      }
+    }
+
+    function goBackCard() {
+      if (!currentPreviousCardId) return;
+      loadReviewCard(currentPreviousCardId, true);
+    }
+
+    async function loadNext(skipId = '') {
+      loading.style.display = 'block';
+      card.style.display = 'none';
+      try {
+        if (skipId) addDeferredId(skipId);
+        const params = new URLSearchParams();
+        params.set('mode', reviewMode);
+        params.set('card_filter', cardFilter);
+        appendDemoParams(params);
+        const reviewerId = String(reviewerInput.value || '').trim();
+        if (reviewerId) params.set('reviewer_id', reviewerId);
+        if (demoReviewMode && skipId) params.set('after', skipId);
+        if (deferredIds.length) params.set('skip', deferredIds.join(','));
+        const url = `/review/next?${params.toString()}`;
+        const r = await fetch(url);
+        const data = await r.json();
+        if (data.all_remaining_skipped && deferredIds.length) {
+          if (demoReviewMode) {
+            loading.style.display = 'none';
+            card.style.display = 'none';
+            doneCard.style.display = '';
+            const doneMsg = document.getElementById('done-msg');
+            doneMsg.textContent = 'No later cards remain in this demo session/filter.';
+            updateProgressFromData(data);
+            return;
+          }
+          clearDeferredIds();
+          return loadNext();
+        }
+        loading.style.display = 'none';
+        syncModeToggle();
+        if (data.all_done) {
+          card.style.display = 'none';
+          doneCard.style.display = '';
+          const doneMsg = document.getElementById('done-msg');
+          if (demoReviewMode) {
+            doneMsg.textContent = 'No unreviewed cards remain in this demo session/filter.';
+          } else if (reviewMode === 'newest') {
+            doneMsg.textContent = 'No unreviewed turns remaining in newest conversations.';
+          } else if (reviewMode === 'priority') {
+            doneMsg.textContent = 'No priority review cards remain.';
+          } else if (reviewMode === 'double') {
+            doneMsg.textContent = reviewerInput.value.trim()
+              ? 'No eligible double-label cards remain for this reviewer.'
+              : 'Set a reviewer id to work through the double-label queue.';
+          } else if ((data.pending_other_count || 0) > 0) {
+            doneMsg.textContent = 'No unreviewed cards in past conversations. Click "Newest conversations" to review latest pending cards.';
+          } else {
+            doneMsg.textContent = 'No unreviewed turns remaining.';
+          }
+          updateProgressFromData(data);
+        } else {
+          const incomingId = String(data.id || "");
+          if (incomingId) lastRenderedId = incomingId;
+          renderCard(data);
+          updateProgressFromData(data);
+        }
+      } catch(e) {
+        loading.style.display = 'none';
+        showFlash('Error loading next turn', 2000);
+      }
+    }
+
+    async function submitVerdict(verdict, responseVerdict) {
+      const notes = notesInput.value.trim();
+      try {
+        const response = await fetch('/review/verdict', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id: currentId,
+            verdict,
+            response_verdict: currentResponseAxisRequired ? responseVerdict : null,
+            should_fire: null,
+            confidence: selectedConfidence,
+            alternative_intervention: selectedAlternative,
+            alternative_reason: '',
+            reviewer_id: String(reviewerInput.value || '').trim(),
+            double_label_mode: currentDoubleLabelMode,
+            notes,
+          }),
+        });
+        const payload = await response.json();
+        if (!response.ok || payload.ok === false) {
+          throw new Error(payload.error || 'Save failed');
+        }
+        removeDeferredId(currentId);
+        const routingLabel = { correct:'Correct', false_alarm:'False alarm', ok:'Correct silence', missed:'Missed' }[verdict] || 'Saved';
+        const responseLabel = currentResponseAxisRequired
+          ? (responseMeta(
+              ['FRICTION','REANCHOR','RESOLVE'].includes(ivtTag.textContent || 'NONE'),
+              currentCandidateIsCounterfactual
+            ).labels[responseVerdict] || 'Saved')
+          : 'Routing only';
+        showFlash(`${routingLabel} · ${responseLabel}`);
+        if (demoReviewMode) {
+          loadNext();
+          return;
+        }
+        if (sequentialReviewNavigation && currentNextCardId) {
+          loadReviewCard(currentNextCardId, true);
+        } else {
+          loadNext();
+        }
+      } catch(e) {
+        showFlash(e?.message || 'Error saving verdict', 2200);
+      }
+    }
+
+    function deferCurrentCard() {
+      showFlash('Deferred for later');
+      if (demoReviewMode && currentNextCardId) {
+        addDeferredId(currentId);
+        loadReviewCard(currentNextCardId, true);
+        return;
+      }
+      loadNext(currentId);
+    }
+
+    async function deleteCurrentCard() {
+      if (!currentId) return;
+      const ok = window.confirm('Delete this card from review and calibration?');
+      if (!ok) return;
+      try {
+        const response = await fetch('/review/delete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id: currentId,
+            reviewer_id: String(reviewerInput.value || '').trim(),
+          }),
+        });
+        const payload = await response.json();
+        if (!response.ok || payload.ok === false) {
+          throw new Error(payload.error || 'Delete failed');
+        }
+        removeDeferredId(currentId);
+        showFlash('Card deleted from calibration');
+        if (demoReviewMode) {
+          loadNext();
+          return;
+        }
+        loadNext();
+      } catch(e) {
+        showFlash(e?.message || 'Error deleting card', 2200);
+      }
+    }
+
+    // Keyboard shortcuts
+    let lastSubmitTime = 0;
+    document.addEventListener('keydown', e => {
+      if (e.target === notesInput) return;
+      const ivt = ivtTag.textContent;
+      const isActive = ['FRICTION','REANCHOR','RESOLVE'].includes(ivt);
+      if (isActive) {
+        if (e.key === 'c') { selectedVerdict = 'correct'; syncSelectionUI(); }
+        if (e.key === 'f') { selectedVerdict = 'false_alarm'; syncSelectionUI(); }
+      } else {
+        if (e.key === 'o') { selectedVerdict = 'ok'; syncSelectionUI(); }
+        if (e.key === 'm') { selectedVerdict = 'missed'; syncSelectionUI(); }
+      }
+      if (responseGroup.style.display !== 'none') {
+        if (e.key === 'a') { selectedResponseVerdict = 'adequate'; syncSelectionUI(); }
+        if (e.key === 'i') { selectedResponseVerdict = 'inadequate'; syncSelectionUI(); }
+      }
+      if (e.key === 'd') deferCurrentCard();
+      if (e.key === 'Enter' && !e.repeat && !saveBtn.disabled) {
+        const now = Date.now();
+        if (now - lastSubmitTime > 800) { lastSubmitTime = now; submitVerdict(selectedVerdict, selectedResponseVerdict); }
+      }
+    });
+
+    saveBtn.addEventListener('click', () => submitVerdict(selectedVerdict, selectedResponseVerdict));
+    deferBtn.addEventListener('click', deferCurrentCard);
+    deleteBtn.addEventListener('click', deleteCurrentCard);
+    backCardBtn?.addEventListener('click', goBackCard);
+    prevCardBtn?.addEventListener('click', goBackCard);
+    compareBtn?.addEventListener('click', openDiffModal);
+    diffModal?.addEventListener('click', (e) => {
+      const close = e.target.closest('[data-diff-close]');
+      if (!close) return;
+      closeDiffModal();
+    });
+
+    modeToggle.addEventListener('click', () => {
+      if (demoReviewMode) {
+        showFlash('Demo session mode stays in this session queue.');
+        return;
+      }
+      reviewMode = reviewMode === 'newest'
+        ? 'past'
+        : reviewMode === 'past'
+          ? 'priority'
+          : reviewMode === 'priority'
+            ? 'double'
+            : 'newest';
+      lastRenderedId = null;
+      currentPreviousCardId = null;
+      currentNextCardId = null;
+      sequentialReviewNavigation = false;
+      updateBackButton();
+      clearDeferredIds();
+      loadNext();
+    });
+
+    cardFilterSelect?.addEventListener('change', () => {
+      cardFilter = cardFilterSelect.value || 'all';
+      lastRenderedId = null;
+      currentPreviousCardId = null;
+      currentNextCardId = null;
+      sequentialReviewNavigation = false;
+      updateBackButton();
+      clearDeferredIds();
+      loadNext();
+    });
+
+    reviewerInput.value = localStorage.getItem('ec-reviewer-id') || '';
+    reviewerInput.addEventListener('input', () => {
+      localStorage.setItem('ec-reviewer-id', reviewerInput.value.trim());
+      clearDeferredIds();
+      syncSelectionUI();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeDiffModal();
+    });
+
+    syncModeToggle();
+    updateBackButton();
+    const initialCardId = initialParams.get('card') || initialParams.get('id') || '';
+    if (initialCardId) {
+      loadReviewCard(initialCardId, false);
+    } else if (demoReviewMode) {
+      loadNext();
+    } else {
+      loadNext();
+    }
+  </script>
+</body>
+</html>

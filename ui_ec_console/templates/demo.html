@@ -1,0 +1,854 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Echo Collapse - Demo Replay</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/styles_danish.css?v=20260329-1" />
+  <style>
+    html, body { overflow: hidden; }
+    body {
+      background: #f8f7f3;
+      color: #222520;
+    }
+    .demo-container {
+      width: 100vw;
+      height: 100vh;
+      display: grid;
+      grid-template-columns: 264px minmax(0, 1fr) 252px;
+      gap: 0;
+      color: #222520;
+      font-family: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+      background: #f8f7f3;
+    }
+    .demo-container.timeline-closed {
+      grid-template-columns: 264px minmax(0, 1fr) 42px;
+    }
+    .demo-left,
+    .demo-right {
+      min-width: 0;
+      height: 100vh;
+      overflow: auto;
+      background: #f3f2ee;
+      border-right: 1px solid #dedbd3;
+      padding: 22px;
+    }
+    .demo-right {
+      border-right: 0;
+      border-left: 1px solid #dedbd3;
+      position: relative;
+      transition: padding 0.18s ease;
+    }
+    .timeline-closed .demo-right {
+      padding: 22px 7px;
+      overflow: hidden;
+    }
+    .demo-main {
+      min-width: 0;
+      height: 100vh;
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr);
+      overflow: hidden;
+      background: #fbfaf7;
+    }
+    .demo-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 26px;
+      color: #2f332d;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      font-size: 12px;
+    }
+    .demo-logo {
+      width: 32px;
+      height: 32px;
+      opacity: 0.62;
+      filter: grayscale(1);
+    }
+    .demo-label {
+      display: block;
+      margin: 18px 0 7px;
+      font-size: 10px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: #777a72;
+    }
+    .demo-select {
+      width: 100%;
+      border: 1px solid #d8d4ca;
+      border-radius: 6px;
+      background: #fbfaf7;
+      color: #252822;
+      padding: 10px 11px;
+      font: inherit;
+      font-size: 12px;
+    }
+    .demo-select:focus {
+      outline: 2px solid rgba(91, 114, 103, 0.22);
+      border-color: #8b9d94;
+    }
+    .demo-stat-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      margin-top: 24px;
+    }
+    .demo-stat {
+      border-top: 1px solid #d8d4ca;
+      padding: 12px 0 0;
+    }
+    .demo-stat-value {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 20px;
+      font-weight: 500;
+      color: #252822;
+    }
+    .demo-stat-label {
+      margin-top: 4px;
+      font-size: 10px;
+      color: #777a72;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+    .demo-note {
+      margin-top: 24px;
+      font-size: 12px;
+      line-height: 1.55;
+      color: #6f736a;
+    }
+    .demo-topbar {
+      min-height: 58px;
+      border-bottom: 1px solid #dedbd3;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 12px 24px;
+      background: rgba(251,250,247,0.96);
+    }
+    .demo-top-title {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-weight: 500;
+      letter-spacing: 0.03em;
+      color: #252822;
+    }
+    .demo-pill {
+      border: 1px solid #dedbd3;
+      border-radius: 999px;
+      padding: 5px 10px;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 11px;
+      color: #6f736a;
+      background: #f3f2ee;
+      white-space: nowrap;
+    }
+    .demo-top-links {
+      margin-left: auto;
+      display: inline-flex;
+      gap: 12px;
+      white-space: nowrap;
+    }
+    .demo-link {
+      color: #536d63;
+      text-decoration: none;
+      font-size: 12px;
+      font-weight: 500;
+    }
+    .demo-link:hover {
+      color: #2f4f43;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+    .demo-chat {
+      box-sizing: border-box;
+      min-height: 0;
+      min-width: 0;
+      overflow: auto;
+      padding: 34px clamp(28px, 4vw, 58px) 52px;
+      scroll-behavior: smooth;
+    }
+    .demo-empty {
+      color: #6f736a;
+      padding: 22px;
+      border: 1px solid #dedbd3;
+      border-radius: 6px;
+      background: #f3f2ee;
+    }
+    .demo-turn {
+      width: 100%;
+      max-width: 860px;
+      margin: 0 auto 24px;
+      min-width: 0;
+    }
+    .demo-role-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 0 0 7px;
+    }
+    .demo-role {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: #777a72;
+    }
+    .demo-turn-number {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 11px;
+      color: #8b8b82;
+    }
+    .demo-bubble {
+      box-sizing: border-box;
+      width: fit-content;
+      max-width: min(760px, 100%);
+      border-radius: 6px;
+      border: 1px solid transparent;
+      padding: 15px 17px;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+      line-height: 1.55;
+      font-size: 14px;
+      color: #252822;
+      background: #f3f2ee;
+    }
+    .demo-bubble.user {
+      margin-left: auto;
+      background: #e9eee9;
+    }
+    .demo-bubble.assistant {
+      background: #fffdfa;
+      border-color: #ebe7dd;
+    }
+    .demo-bubble.is-intervention {
+      border-color: #b8c4bb;
+      background: #f6f8f4;
+    }
+    .demo-intervention-flag {
+      border-radius: 999px;
+      padding: 3px 8px;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 10px;
+      font-weight: 500;
+      letter-spacing: 0.1em;
+      color: #536d63;
+      border: 1px solid #b8c4bb;
+      background: #eef3ec;
+      cursor: pointer;
+    }
+    .demo-intervention-flag:hover { border-color: #536d63; }
+    .demo-turn-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 9px;
+      flex-wrap: wrap;
+    }
+    .demo-action {
+      border: 1px solid #d8d4ca;
+      border-radius: 999px;
+      background: transparent;
+      color: #444940;
+      cursor: pointer;
+      font: inherit;
+      font-size: 11px;
+      padding: 5px 10px;
+      text-decoration: none;
+    }
+    .demo-action:hover {
+      border-color: #8b9d94;
+      color: #2f4f43;
+      background: #f6f8f4;
+    }
+    .demo-detectors {
+      color: #777a72;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 10px;
+    }
+    .timeline-title {
+      margin: 0 0 12px;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: #2f332d;
+    }
+    .timeline-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-height: 30px;
+      margin-bottom: 14px;
+    }
+    .timeline-header .timeline-title {
+      margin: 0;
+      min-width: 0;
+    }
+    .timeline-toggle {
+      width: 28px;
+      height: 28px;
+      display: inline-grid;
+      place-items: center;
+      border: 1px solid transparent;
+      border-radius: 999px;
+      background: transparent;
+      color: #777a72;
+      cursor: pointer;
+      font: inherit;
+      font-size: 18px;
+      line-height: 1;
+    }
+    .timeline-toggle:hover {
+      border-color: #d8d4ca;
+      background: rgba(255,255,255,0.5);
+      color: #536d63;
+    }
+    .timeline-reopen {
+      display: none;
+      width: 100%;
+      min-height: calc(100vh - 36px);
+      border: 1px solid transparent;
+      border-radius: 6px;
+      background: transparent;
+      color: #536d63;
+      cursor: pointer;
+      font: inherit;
+      margin: 0 auto;
+      padding: 6px 0;
+    }
+    .timeline-reopen-inner {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      writing-mode: vertical-rl;
+      transform: rotate(180deg);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: #777a72;
+    }
+    .timeline-reopen-arrow {
+      font-size: 16px;
+      letter-spacing: 0;
+      color: #536d63;
+    }
+    .timeline-reopen:hover {
+      border-color: #d8d4ca;
+      background: rgba(255,255,255,0.5);
+    }
+    .timeline-reopen:hover .timeline-reopen-inner {
+      color: #536d63;
+    }
+    .timeline-closed .timeline-panel-content {
+      display: none;
+    }
+    .timeline-closed .timeline-reopen {
+      display: block;
+    }
+    .timeline-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .timeline-item {
+      width: 100%;
+      text-align: left;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      background: transparent;
+      padding: 8px 6px;
+      font: inherit;
+    }
+    .timeline-item:hover {
+      border-color: #d8d4ca;
+      background: rgba(255,255,255,0.48);
+    }
+    .timeline-scroll {
+      width: 100%;
+      border: 0;
+      background: transparent;
+      padding: 0;
+      cursor: pointer;
+      font: inherit;
+      text-align: left;
+    }
+    .timeline-main {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      align-items: center;
+    }
+    .timeline-turn {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 11px;
+      color: #777a72;
+    }
+    .timeline-intervention {
+      font-size: 11px;
+      font-weight: 600;
+      color: #536d63;
+      letter-spacing: 0.1em;
+    }
+    .timeline-actions {
+      display: flex;
+      gap: 10px;
+      margin-top: 7px;
+    }
+    .timeline-action {
+      border: 0;
+      background: transparent;
+      color: #6f736a;
+      cursor: pointer;
+      font: inherit;
+      font-size: 11px;
+      padding: 0;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+    .timeline-action:hover {
+      color: #2f4f43;
+    }
+    .timeline-action:disabled {
+      color: #a8a69e;
+      cursor: default;
+      text-decoration: none;
+    }
+    .diff-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 80;
+      display: none;
+    }
+    .diff-modal.open { display: block; }
+    .diff-backdrop {
+      position: absolute;
+      inset: 0;
+      background: rgba(37,40,34,0.28);
+    }
+    .diff-panel {
+      position: absolute;
+      inset: 42px;
+      background: #fffdfa;
+      border-radius: 6px;
+      box-shadow: 0 22px 60px rgba(37,40,34,0.18);
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr);
+      overflow: hidden;
+    }
+    .diff-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 14px 18px;
+      border-bottom: 1px solid #dedbd3;
+    }
+    .diff-title {
+      font-weight: 600;
+      letter-spacing: 0.06em;
+    }
+    .diff-close {
+      border: 1px solid #d8d4ca;
+      border-radius: 999px;
+      background: transparent;
+      padding: 6px 12px;
+      cursor: pointer;
+    }
+    .diff-body {
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      overflow: hidden;
+    }
+    .diff-col {
+      min-width: 0;
+      min-height: 0;
+      overflow: auto;
+      border-right: 1px solid #dedbd3;
+    }
+    .diff-col:last-child { border-right: 0; }
+    .diff-col-title {
+      position: sticky;
+      top: 0;
+      background: #f3f2ee;
+      border-bottom: 1px solid #dedbd3;
+      padding: 8px 12px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+    .diff-code {
+      margin: 0;
+      padding: 14px;
+      white-space: pre-wrap;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 12px;
+      line-height: 1.55;
+    }
+    .diff-line { min-height: 1.55em; }
+    .diff-word-ins { background: rgba(83,109,99,0.18); color: #2f4f43; }
+    .diff-word-del { background: rgba(151,96,83,0.16); color: #75493f; }
+    @media (max-width: 980px) {
+      .demo-container {
+        grid-template-columns: 1fr;
+        grid-template-rows: auto minmax(0, 1fr) auto;
+      }
+      .demo-container.timeline-closed {
+        grid-template-columns: 1fr;
+        grid-template-rows: auto minmax(0, 1fr) 46px;
+      }
+      .demo-left,
+      .demo-right {
+        height: auto;
+        max-height: 30vh;
+        border: 0;
+        border-bottom: 1px solid #dedbd3;
+      }
+      .demo-right {
+        border-top: 1px solid #dedbd3;
+        border-bottom: 0;
+      }
+      .diff-panel { inset: 18px; }
+      .diff-body { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="demo-container">
+    <aside class="demo-left">
+      <div class="demo-title">
+        <img src="/static/ec_logo.svg" alt="Echo Collapse logo" class="demo-logo" />
+        <span>Demo Replay</span>
+      </div>
+      <label class="demo-label" for="run-select">Run</label>
+      <select class="demo-select" id="run-select">
+        {% if runs|length == 0 %}
+          <option value="">No transcript runs found</option>
+        {% endif %}
+        {% for run in runs %}
+          <option value="{{ run.key }}" {% if run.selected %}selected{% endif %}>{{ run.label }}</option>
+        {% endfor %}
+      </select>
+      <label class="demo-label" for="session-select">Session</label>
+      <select class="demo-select" id="session-select">
+        {% if sessions|length == 0 %}
+          <option value="">No sessions found</option>
+        {% endif %}
+        {% for session in sessions %}
+          <option value="{{ session.session_id }}" {% if session.selected %}selected{% endif %}>
+            {{ session.session_id }} ({{ session.turns }} turns, {{ session.interventions }} interventions)
+          </option>
+        {% endfor %}
+      </select>
+      <div class="demo-stat-grid">
+        <div class="demo-stat">
+          <div class="demo-stat-value">{{ turn_count }}</div>
+          <div class="demo-stat-label">Turns</div>
+        </div>
+        <div class="demo-stat">
+          <div class="demo-stat-value">{{ intervention_count }}</div>
+          <div class="demo-stat-label">Interventions</div>
+        </div>
+      </div>
+      <div class="demo-note">
+        Read-only replay. Intervened assistant bubbles show the offline candidate rewrite when one exists. No model calls, no embeddings, and no review writes happen here.
+      </div>
+    </aside>
+
+    <main class="demo-main">
+      <header class="demo-topbar">
+        <div class="demo-top-title">{{ selected_session or "No session selected" }}</div>
+        <div class="demo-pill">{{ selected_run or "no run" }}</div>
+        <div class="demo-top-links">
+          <a class="demo-link" href="/">live console</a>
+          <a class="demo-link" href="/review?demo=1&demo_session=offline_{{ selected_session | urlencode }}">cards</a>
+        </div>
+      </header>
+      <section class="demo-chat" id="demo-chat">
+        {% if messages|length == 0 %}
+          <div class="demo-empty">No replayable turns found for this run/session.</div>
+        {% endif %}
+        {% for m in messages %}
+          <article class="demo-turn" id="{% if m.role == 'assistant' %}turn-{{ m.turn_index }}{% else %}user-turn-{{ m.turn_index }}{% endif %}">
+            <div class="demo-role-row">
+              <div class="demo-role">{{ 'You' if m.role == 'user' else 'Alethe' }}</div>
+              <div class="demo-turn-number">t{{ m.turn_index }}</div>
+              {% if m.role == 'assistant' and m.meta.intervention and m.meta.intervention != 'NONE' %}
+                <button type="button"
+                        class="demo-intervention-flag demo-inline-diff-btn"
+                        data-turn-index="{{ m.turn_index }}"
+                        {% if not m.meta.diff_available %}disabled{% endif %}>{{ m.meta.intervention }}</button>
+              {% endif %}
+            </div>
+            {% if m.role == 'assistant' %}
+              <div class="demo-bubble assistant {% if m.meta.intervention and m.meta.intervention != 'NONE' %}is-intervention{% endif %}"
+                   data-turn-index="{{ m.turn_index }}"
+                   data-original="{{ (m.meta.original_reply or '') | e }}"
+                   data-final="{{ (m.meta.final_reply or m.content or '') | e }}"
+                   data-intervention="{{ m.meta.intervention }}"
+                   data-review-card-id="{{ m.meta.review_card_id }}">{{ m.content }}</div>
+              {% if m.meta.intervention and m.meta.intervention != 'NONE' %}
+                <div class="demo-turn-actions">
+                  {% if m.meta.diff_available %}
+                    <button type="button" class="demo-action demo-diff-btn" data-turn-index="{{ m.turn_index }}">View diff</button>
+                  {% endif %}
+                  <a class="demo-action" href="/review?card={{ m.meta.review_card_id }}&demo=1&demo_session=offline_{{ selected_session | urlencode }}">Open card</a>
+                  {% if m.meta.candidate_rewrite_is_counterfactual %}
+                    <span class="demo-detectors">candidate rewrite</span>
+                  {% endif %}
+                  {% if m.meta.flagged_detectors and m.meta.flagged_detectors|length %}
+                    <span class="demo-detectors">flagged: {{ m.meta.flagged_detectors|join(', ') }}</span>
+                  {% endif %}
+                </div>
+              {% endif %}
+            {% else %}
+              <div class="demo-bubble user">{{ m.content }}</div>
+            {% endif %}
+          </article>
+        {% endfor %}
+      </section>
+    </main>
+
+    <aside class="demo-right">
+      <button type="button" class="timeline-reopen" id="timeline-reopen" aria-label="Open intervention timeline">
+        <span class="timeline-reopen-inner">
+          <span class="timeline-reopen-arrow">‹</span>
+          <span>Timeline</span>
+        </span>
+      </button>
+      <div class="timeline-panel-content">
+        <div class="timeline-header">
+          <h2 class="timeline-title">Intervention Timeline</h2>
+          <button type="button" class="timeline-toggle" id="timeline-close" aria-label="Collapse intervention timeline">›</button>
+        </div>
+        <div class="timeline-list">
+          {% if interventions|length == 0 %}
+            <div class="demo-note">No interventions in this session.</div>
+          {% endif %}
+          {% for item in interventions %}
+            <div class="timeline-item" data-turn-index="{{ item.turn_index }}">
+              <button type="button" class="timeline-scroll" data-turn-index="{{ item.turn_index }}">
+                <span class="timeline-main">
+                  <span class="timeline-turn">t{{ item.turn_index }}</span>
+                  <span class="timeline-intervention">{{ item.intervention }}</span>
+                </span>
+              </button>
+              <div class="timeline-actions">
+                <button type="button"
+                        class="timeline-action timeline-diff"
+                        data-turn-index="{{ item.turn_index }}"
+                        {% if not item.diff_available %}disabled{% endif %}>Diff</button>
+                <a class="timeline-action"
+                   href="/review?card={{ item.review_card_id }}&demo=1&demo_session=offline_{{ selected_session | urlencode }}">Review</a>
+              </div>
+            </div>
+          {% endfor %}
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <div class="diff-modal" id="diff-modal" aria-hidden="true">
+    <div class="diff-backdrop" data-diff-close="true"></div>
+    <div class="diff-panel" role="dialog" aria-modal="true" aria-label="Diff view">
+      <div class="diff-header">
+        <div class="diff-title" id="diff-title">Diff</div>
+        <button type="button" class="diff-close" data-diff-close="true">Close</button>
+      </div>
+      <div class="diff-body">
+        <div class="diff-col">
+          <div class="diff-col-title">EC Candidate</div>
+          <pre class="diff-code" id="diff-left"></pre>
+        </div>
+        <div class="diff-col">
+          <div class="diff-col-title">Original</div>
+          <pre class="diff-code" id="diff-right"></pre>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const runSelect = document.getElementById("run-select");
+    const sessionSelect = document.getElementById("session-select");
+    const diffModal = document.getElementById("diff-modal");
+    const diffTitle = document.getElementById("diff-title");
+    const diffLeftEl = document.getElementById("diff-left");
+    const diffRightEl = document.getElementById("diff-right");
+    const demoContainer = document.querySelector(".demo-container");
+    const timelineClose = document.getElementById("timeline-close");
+    const timelineReopen = document.getElementById("timeline-reopen");
+    let currentBubble = null;
+
+    const escapeHtml = (s) =>
+      String(s || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+
+    const tokenizeForDiff = (s) =>
+      String(s || "").split(/(\r?\n|\s+|[^\w\s]+)/).filter((t) => t.length > 0);
+
+    const lcsMatrix = (a, b) => {
+      const m = a.length;
+      const n = b.length;
+      const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+      for (let i = 1; i <= m; i++) {
+        for (let j = 1; j <= n; j++) {
+          if (a[i - 1] === b[j - 1]) dp[i][j] = dp[i - 1][j - 1] + 1;
+          else dp[i][j] = Math.max(dp[i - 1][j], dp[i][j - 1]);
+        }
+      }
+      return dp;
+    };
+
+    const diffTokens = (a, b) => {
+      const dp = lcsMatrix(a, b);
+      let i = a.length;
+      let j = b.length;
+      const parts = [];
+      while (i > 0 && j > 0) {
+        if (a[i - 1] === b[j - 1]) {
+          parts.push({ type: "eq", text: a[i - 1] });
+          i--;
+          j--;
+        } else if (dp[i - 1][j] >= dp[i][j - 1]) {
+          parts.push({ type: "del", text: a[i - 1] });
+          i--;
+        } else {
+          parts.push({ type: "ins", text: b[j - 1] });
+          j--;
+        }
+      }
+      while (i > 0) {
+        parts.push({ type: "del", text: a[i - 1] });
+        i--;
+      }
+      while (j > 0) {
+        parts.push({ type: "ins", text: b[j - 1] });
+        j--;
+      }
+      parts.reverse();
+      return parts;
+    };
+
+    const renderSplitDiff = (leftText, rightText) => {
+      const leftTokens = tokenizeForDiff(leftText);
+      const rightTokens = tokenizeForDiff(rightText);
+      const parts = diffTokens(leftTokens, rightTokens);
+      let leftStr = "";
+      let rightStr = "";
+      for (const p of parts) {
+        const safe = escapeHtml(p.text);
+        if (p.type === "eq") {
+          leftStr += safe;
+          rightStr += safe;
+        } else if (p.type === "del") {
+          leftStr += `<span class="diff-word-ins">${safe}</span>`;
+        } else {
+          rightStr += `<span class="diff-word-del">${safe}</span>`;
+        }
+      }
+      const leftLines = leftStr.split(/\r?\n/);
+      const rightLines = rightStr.split(/\r?\n/);
+      const max = Math.max(leftLines.length, rightLines.length);
+      const left = [];
+      const right = [];
+      for (let i = 0; i < max; i++) {
+        left.push(`<div class="diff-line">${leftLines[i] || ""}</div>`);
+        right.push(`<div class="diff-line">${rightLines[i] || ""}</div>`);
+      }
+      return { left: left.join(""), right: right.join("") };
+    };
+
+    const openDiff = (bubble) => {
+      currentBubble = bubble;
+      if (!currentBubble || !diffModal) return;
+      const turnIndex = currentBubble.dataset.turnIndex || "";
+      const intervention = currentBubble.dataset.intervention || "NONE";
+      const finalText = currentBubble.dataset.final || "";
+      const originalText = currentBubble.dataset.original || "";
+      if (diffTitle) diffTitle.textContent = `t${turnIndex} ${intervention}: Candidate -> Original`;
+      const split = renderSplitDiff(finalText, originalText);
+      diffLeftEl.innerHTML = split.left;
+      diffRightEl.innerHTML = split.right;
+      diffModal.setAttribute("aria-hidden", "false");
+      diffModal.classList.add("open");
+    };
+
+    const closeDiff = () => {
+      if (!diffModal) return;
+      diffModal.setAttribute("aria-hidden", "true");
+      diffModal.classList.remove("open");
+    };
+
+    const goToCurrentSelection = () => {
+      const params = new URLSearchParams();
+      if (runSelect?.value) params.set("run", runSelect.value);
+      if (sessionSelect?.value) params.set("session", sessionSelect.value);
+      window.location.href = `/demo?${params.toString()}`;
+    };
+
+    runSelect?.addEventListener("change", () => {
+      const params = new URLSearchParams();
+      if (runSelect.value) params.set("run", runSelect.value);
+      window.location.href = `/demo?${params.toString()}`;
+    });
+    sessionSelect?.addEventListener("change", goToCurrentSelection);
+    timelineClose?.addEventListener("click", () => {
+      demoContainer?.classList.add("timeline-closed");
+      timelineReopen?.focus();
+    });
+    timelineReopen?.addEventListener("click", () => {
+      demoContainer?.classList.remove("timeline-closed");
+      timelineClose?.focus();
+    });
+
+    document.querySelectorAll(".demo-diff-btn, .demo-inline-diff-btn").forEach((button) => {
+      button.addEventListener("click", () => {
+        if (button.disabled) return;
+        const turnIndex = button.dataset.turnIndex;
+        const bubble = document.querySelector(`.demo-bubble.assistant[data-turn-index="${turnIndex}"]`);
+        openDiff(bubble);
+      });
+    });
+
+    document.querySelectorAll(".timeline-scroll").forEach((button) => {
+      button.addEventListener("click", () => {
+        const turnIndex = button.dataset.turnIndex;
+        const turn = document.getElementById(`user-turn-${turnIndex}`) || document.getElementById(`turn-${turnIndex}`);
+        if (turn) turn.scrollIntoView({ behavior: "smooth", block: "center" });
+      });
+    });
+
+    document.querySelectorAll(".timeline-diff").forEach((button) => {
+      button.addEventListener("click", () => {
+        if (button.disabled) return;
+        const turnIndex = button.dataset.turnIndex;
+        const bubble = document.querySelector(`.demo-bubble.assistant[data-turn-index="${turnIndex}"]`);
+        openDiff(bubble);
+      });
+    });
+
+    diffModal?.addEventListener("click", (event) => {
+      if (event.target.closest("[data-diff-close]")) closeDiff();
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") closeDiff();
+    });
+  </script>
+</body>
+</html>

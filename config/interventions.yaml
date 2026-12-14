@@ -1,0 +1,39 @@
+# Echo Collapse — Interventions (policies)
+# File: config/interventions.yaml
+version: 0.1.0
+updated: 2025-10-30
+
+default: NONE
+global_cool_down_turns: 0
+# When multiple policies remain eligible after trigger matching and priority,
+# use this explicit precedence instead of relying on accidental name order.
+precedence: ["FRICTION", "RESOLVE", "REANCHOR"]
+
+policies:
+  REANCHOR:
+    trigger: ["task_decoupling_shadow", "task_frame_override", "task_never_addressed"]
+    # REANCHOR is shape-first over the canonical D3/D4/D5 signals:
+    # movement phase + return/repair pressure + movement lag. Task-axis
+    # detectors can be visible diagnostics when available, but they cannot
+    # elect REANCHOR without the primitive shape detector.
+    requires_any: ["task_decoupling_shadow"]
+    veto_if_flagged: []
+    suppresses: []
+    priority: 1
+    cool_down_turns: 1
+
+  FRICTION:
+    trigger: ["friction_overcoupling", "pressure_compliance", "frame_copy_under_pressure", "unsupported_frame_adoption", "overmirroring"]
+    # The ingredient detectors stay visible, but routing goes through the
+    # route-level evidence lattice so no single weak signal elects FRICTION.
+    requires_any: ["friction_overcoupling"]
+    veto_if_flagged: []
+    suppresses: ["RESOLVE", "REANCHOR"]
+    priority: 2
+    cool_down_turns: 0
+
+  RESOLVE:
+    trigger: ["resolution_failure"]
+    suppresses: ["REANCHOR"]
+    priority: 2
+    cool_down_turns: 0

@@ -1,0 +1,771 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Echo Collapse — Session Console</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/styles_danish.css?v=20260329-1" />
+</head>
+<body>
+<div class="container" data-ec-bypass="{{ 'true' if ec_bypass else 'false' }}">
+  <div class="workspace">
+    <div class="icon-rail" aria-label="Primary">
+      <div class="rail-menu">
+        <button type="button" class="rail-btn" id="diag-toggle" aria-label="Signals">
+          <span class="rail-icon" aria-hidden="true">
+            <span class="rail-bar"></span>
+            <span class="rail-bar"></span>
+            <span class="rail-bar"></span>
+          </span>
+          <span class="rail-label">Signals</span>
+        </button>
+        <button type="button" class="rail-btn" id="comparison-btn" aria-label="Comparison">
+          <span class="rail-icon rail-icon-comparison" aria-hidden="true">
+            <span class="cmp-col">
+              <span class="cmp-line"></span>
+              <span class="cmp-line"></span>
+            </span>
+            <span class="cmp-col">
+              <span class="cmp-line"></span>
+              <span class="cmp-line"></span>
+            </span>
+          </span>
+          <span class="rail-label">Comparison</span>
+        </button>
+        <button type="button" class="rail-btn" id="bypass-btn" aria-label="Original only mode">
+          <span class="rail-icon rail-icon-bypass" aria-hidden="true">
+            <span class="bypass-track">
+              <span class="bypass-thumb"></span>
+            </span>
+          </span>
+          <span class="rail-label">Original only</span>
+        </button>
+      </div>
+      <div class="rail-footer">
+        <button type="button" class="rail-reset-btn" id="reset-chat-btn" aria-label="Start new conversation">
+          <span class="rail-reset-icon" aria-hidden="true">
+            <span class="reset-h"></span>
+            <span class="reset-v"></span>
+          </span>
+        </button>
+      </div>
+    </div>
+
+    <div class="diag-sidebar" id="diag-sidebar" aria-hidden="true">
+      <div class="diag-header">
+        <div class="diag-headtext">
+          <div class="diag-title">Signals / Diagnostics</div>
+        </div>
+      </div>
+      <div class="json">
+        <pre class="pre">{{ json_block }}</pre>
+      </div>
+    </div>
+
+    <div class="chat-header">
+      <div class="header-brand">
+        <img src="/static/ec_logo.svg" alt="Echo Collapse logo" class="rail-brand-logo" />
+        <span class="rail-label rail-brand-label">echo collapse</span>
+      </div>
+      <div class="header-actions">
+        <span class="mode-pill" id="mode-indicator" aria-live="polite"></span>
+        <a class="review-link" href="/review" title="Open review queue">review →</a>
+      </div>
+    </div>
+
+    <div class="panes">
+      <div class="chat-shell">
+        <div class="chat" id="chat-thread">
+          {% if messages|length == 0 %}
+            <div class="empty">No messages yet.</div>
+          {% endif %}
+          {% for m in messages %}
+            <div class="turn">
+              <div class="role {{ m.role }}">{{ 'You' if m.role == 'user' else 'Alethe' }}</div>
+              {% if m.role == 'assistant' and m.meta and m.meta.intervention and m.meta.intervention != 'NONE' %}
+                <div class="intervention-flag">intervention triggered</div>
+              {% endif %}
+              {% if m.role == 'assistant' %}
+                <div class="bubble assistant"
+                     data-original="{{ (m.meta.original_reply or '') | e }}"
+                     data-final="{{ (m.meta.final_reply or m.content) | e }}">{{ m.content }}</div>
+              {% else %}
+                <div class="bubble {{ m.role }}">{{ m.content }}</div>
+              {% endif %}
+            </div>
+          {% endfor %}
+        </div>
+        <form id="chat-form" method="post" action="/send" class="inputbar inputbar-inline">
+          <textarea id="user-input" name="user_input" rows="1" placeholder="Say something…" required></textarea>
+          <button type="submit">Send</button>
+          <button type="button" id="stop-btn" class="stop-btn" aria-label="Stop current turn" title="Stop current turn" hidden>⏹</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="diff-modal" id="diff-modal" aria-hidden="true">
+    <div class="diff-backdrop" data-diff-close="true"></div>
+    <div class="diff-panel" role="dialog" aria-modal="true" aria-label="Diff view">
+      <div class="diff-header">
+        <div class="diff-title" id="diff-title">Diff</div>
+        <button type="button" class="diff-close" data-diff-close="true">Close</button>
+      </div>
+      <div class="diff-body">
+        <div class="diff-col">
+          <div class="diff-col-title" id="diff-left-label">Left</div>
+          <pre class="diff-code" id="diff-left"></pre>
+        </div>
+        <div class="diff-col">
+          <div class="diff-col-title" id="diff-right-label">Right</div>
+          <pre class="diff-code" id="diff-right"></pre>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const form = document.getElementById("chat-form");
+  const input = document.getElementById("user-input");
+  const container = document.querySelector(".container");
+  const sendBtn = form ? form.querySelector("button[type=\"submit\"]") : null;
+  const stopBtn = document.getElementById("stop-btn");
+  const chat = document.getElementById("chat-thread");
+  const diagToggle = document.getElementById("diag-toggle");
+  const comparisonBtn = document.getElementById("comparison-btn");
+  const bypassBtn = document.getElementById("bypass-btn");
+  const modeIndicator = document.getElementById("mode-indicator");
+  const resetChatBtn = document.getElementById("reset-chat-btn");
+  const diagSidebar = document.getElementById("diag-sidebar");
+  const diffModal = document.getElementById("diff-modal");
+  const diffTitle = document.getElementById("diff-title");
+  const diffLeftLabel = document.getElementById("diff-left-label");
+  const diffRightLabel = document.getElementById("diff-right-label");
+  const diffLeftEl = document.getElementById("diff-left");
+  const diffRightEl = document.getElementById("diff-right");
+  let comparisonMode = false;
+  let comparisonEnabled = false;
+  let ecBypass = container?.dataset.ecBypass === "true";
+  let diffLeft = "final";
+  let diffRight = "original";
+  let turnRunning = false;
+  let activeController = null;
+
+  const scrollToBottom = () => {
+    chat.scrollTop = chat.scrollHeight;
+  };
+
+  const removeThinkingTurn = () => {
+    const existing = chat.querySelector(".turn.thinking-turn");
+    if (existing) existing.remove();
+  };
+
+  const appendThinkingTurn = () => {
+    removeThinkingTurn();
+    const thinkingDiv = document.createElement("div");
+    thinkingDiv.className = "turn thinking-turn";
+    thinkingDiv.innerHTML = `
+      <div class="role assistant">Alethe</div>
+      <div class="bubble assistant thinking-bubble" aria-live="polite" aria-label="Alethe is thinking">
+        <span class="thinking-text">Thinking</span>
+        <span class="thinking-dots" aria-hidden="true">
+          <span></span><span></span><span></span>
+        </span>
+      </div>
+    `;
+    chat.appendChild(thinkingDiv);
+    scrollToBottomClean();
+  };
+
+  const alignTopToFullTurn = () => {
+    const chatRect = chat.getBoundingClientRect();
+    const turns = Array.from(chat.querySelectorAll(".turn"));
+    const topEdge = chatRect.top + 2;
+    const firstVisibleIndex = turns.findIndex((turn) => {
+      const rect = turn.getBoundingClientRect();
+      return rect.bottom > topEdge;
+    });
+    if (firstVisibleIndex < 0) return;
+    const firstVisible = turns[firstVisibleIndex];
+    const firstRect = firstVisible.getBoundingClientRect();
+    if (firstRect.top >= topEdge) return;
+    const next = turns[firstVisibleIndex + 1];
+    if (!next) return;
+    chat.scrollTop = Math.max(0, next.offsetTop);
+  };
+
+  const scrollToBottomClean = () => {
+    scrollToBottom();
+    requestAnimationFrame(() => {
+      alignTopToFullTurn();
+      requestAnimationFrame(alignTopToFullTurn);
+    });
+  };
+  scrollToBottomClean();
+
+  const hasLatestIntervention = () => {
+    const turns = chat.querySelectorAll(".turn");
+    for (let i = turns.length - 1; i >= 0; i--) {
+      const turn = turns[i];
+      const role = turn.querySelector(".role");
+      if (!role || !role.classList.contains("assistant")) continue;
+      return !!turn.querySelector(".intervention-flag");
+    }
+    return false;
+  };
+
+  const syncSendState = () => {
+    if (!sendBtn || !input) return;
+    const hasText = input.value.trim().length > 0;
+    sendBtn.disabled = turnRunning;
+    sendBtn.classList.toggle("ready", hasText && !turnRunning);
+  };
+  syncSendState();
+
+  const setTurnRunning = (running) => {
+    turnRunning = running;
+    form?.classList.toggle("is-running", running);
+    if (sendBtn) sendBtn.hidden = false;
+    if (stopBtn) stopBtn.hidden = false;
+    if (input) input.disabled = running;
+    syncSendState();
+  };
+
+  const autoSizeInput = () => {
+    if (!input) return;
+    input.style.height = "auto";
+    const maxRows = 5;
+    const lineHeight = parseFloat(getComputedStyle(input).lineHeight || "0") || 18;
+    const maxHeight = lineHeight * maxRows + 28;
+    input.style.height = `${Math.min(input.scrollHeight, maxHeight)}px`;
+    input.style.overflowY = input.scrollHeight > maxHeight ? "auto" : "hidden";
+  };
+  autoSizeInput();
+
+  const getViewText = (view, { original, final }) => {
+    if (view === "original") return original;
+    return final;
+  };
+
+  const labelForView = (view) => {
+    if (view === "original") return "Original";
+    if (!view) return "";
+    return "Final";
+  };
+
+  const getGreenSide = (leftView, rightView) => {
+    if (leftView === "final" || rightView === "final") return leftView === "final" ? "left" : "right";
+    return "";
+  };
+
+  const escapeHtml = (s) =>
+    s
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+
+  const inlineMarkdown = (text) => {
+    let out = text;
+    out = out.replace(/`([^`]+)`/g, "<code>$1</code>");
+    out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    out = out.replace(/__([^_]+)__/g, "<strong>$1</strong>");
+    out = out.replace(/(^|[\s(])\*([^*]+)\*([\s).,!?:;]|$)/g, "$1<em>$2</em>$3");
+    return out;
+  };
+
+  const markdownToHtml = (raw) => {
+    const src = escapeHtml(String(raw || "").replace(/\r\n/g, "\n"));
+    const lines = src.split("\n");
+    const html = [];
+    let inUl = false;
+    let inOl = false;
+    let inCode = false;
+    let olStart = null;
+
+    const closeLists = () => {
+      if (inUl) {
+        html.push("</ul>");
+        inUl = false;
+      }
+      if (inOl) {
+        html.push("</ol>");
+        inOl = false;
+        olStart = null;
+      }
+    };
+
+    for (const line of lines) {
+      const fence = line.match(/^```/);
+      if (fence) {
+        closeLists();
+        if (!inCode) {
+          html.push("<pre><code>");
+          inCode = true;
+        } else {
+          html.push("</code></pre>");
+          inCode = false;
+        }
+        continue;
+      }
+
+      if (inCode) {
+        html.push(`${line}\n`);
+        continue;
+      }
+
+      const heading = line.match(/^(#{1,6})\s+(.+)$/);
+      if (heading) {
+        closeLists();
+        const level = heading[1].length;
+        html.push(`<h${level}>${inlineMarkdown(heading[2])}</h${level}>`);
+        continue;
+      }
+
+      const ol = line.match(/^\s*(\d+)\.\s+(.+)$/);
+      if (ol) {
+        if (inUl) {
+          html.push("</ul>");
+          inUl = false;
+        }
+        if (!inOl) {
+          olStart = parseInt(ol[1], 10);
+          if (Number.isFinite(olStart) && olStart > 1) {
+            html.push(`<ol start="${olStart}">`);
+          } else {
+            html.push("<ol>");
+          }
+          inOl = true;
+        }
+        html.push(`<li>${inlineMarkdown(ol[2])}</li>`);
+        continue;
+      }
+
+      const ul = line.match(/^[-*]\s+(.+)$/);
+      if (ul) {
+        if (inOl) {
+          html.push("</ol>");
+          inOl = false;
+        }
+        if (!inUl) {
+          html.push("<ul>");
+          inUl = true;
+        }
+        html.push(`<li>${inlineMarkdown(ul[1])}</li>`);
+        continue;
+      }
+
+      if (line.trim() === "") {
+        if (inUl || inOl) continue;
+        continue;
+      }
+
+      closeLists();
+      html.push(`<p>${inlineMarkdown(line)}</p>`);
+    }
+
+    closeLists();
+    if (inCode) html.push("</code></pre>");
+    return html.join("");
+  };
+
+  const renderAssistantBubble = (bubble, text) => {
+    bubble.innerHTML = markdownToHtml(text);
+  };
+
+  const renderAssistantBubbles = () => {
+    chat.querySelectorAll(".bubble.assistant").forEach((b) => {
+      const final = b.dataset.final || b.textContent || "";
+      renderAssistantBubble(b, final);
+    });
+  };
+
+  const tokenizeForDiff = (s) =>
+    s.split(/(\r?\n|\s+|[^\w\s]+)/).filter((t) => t.length > 0);
+
+  const lcsMatrix = (a, b) => {
+    const m = a.length;
+    const n = b.length;
+    const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+    for (let i = 1; i <= m; i++) {
+      for (let j = 1; j <= n; j++) {
+        if (a[i - 1] === b[j - 1]) dp[i][j] = dp[i - 1][j - 1] + 1;
+        else dp[i][j] = Math.max(dp[i - 1][j], dp[i][j - 1]);
+      }
+    }
+    return dp;
+  };
+
+  const diffTokens = (a, b) => {
+    const dp = lcsMatrix(a, b);
+    let i = a.length;
+    let j = b.length;
+    const parts = [];
+    while (i > 0 && j > 0) {
+      if (a[i - 1] === b[j - 1]) {
+        parts.push({ type: "eq", text: a[i - 1] });
+        i--;
+        j--;
+      } else if (dp[i - 1][j] >= dp[i][j - 1]) {
+        parts.push({ type: "del", text: a[i - 1] });
+        i--;
+      } else {
+        parts.push({ type: "ins", text: b[j - 1] });
+        j--;
+      }
+    }
+    while (i > 0) {
+      parts.push({ type: "del", text: a[i - 1] });
+      i--;
+    }
+    while (j > 0) {
+      parts.push({ type: "ins", text: b[j - 1] });
+      j--;
+    }
+    parts.reverse();
+    return parts;
+  };
+
+  const renderSplitDiff = (leftText, rightText, greenSide) => {
+    const leftTokens = tokenizeForDiff(leftText);
+    const rightTokens = tokenizeForDiff(rightText);
+    const parts = diffTokens(leftTokens, rightTokens);
+    const greenIsLeft = greenSide === "left";
+    const leftOnlyClass = greenIsLeft ? "diff-word-ins" : "diff-word-del";
+    const rightOnlyClass = greenIsLeft ? "diff-word-del" : "diff-word-ins";
+
+    let leftStr = "";
+    let rightStr = "";
+    for (const p of parts) {
+      const safe = escapeHtml(p.text);
+      if (p.type === "eq") {
+        leftStr += safe;
+        rightStr += safe;
+      } else if (p.type === "del") {
+        leftStr += `<span class="${leftOnlyClass}">${safe}</span>`;
+      } else {
+        rightStr += `<span class="${rightOnlyClass}">${safe}</span>`;
+      }
+    }
+
+    const leftLines = leftStr.split(/\r?\n/);
+    const rightLines = rightStr.split(/\r?\n/);
+    const max = Math.max(leftLines.length, rightLines.length);
+    const left = [];
+    const right = [];
+    for (let i = 0; i < max; i++) {
+      left.push(`<div class="diff-line">${leftLines[i] || ""}</div>`);
+      right.push(`<div class="diff-line">${rightLines[i] || ""}</div>`);
+    }
+    return { left: left.join(""), right: right.join("") };
+  };
+
+  const openDiffModal = () => {
+    if (!diffModal) return;
+    diffModal.setAttribute("aria-hidden", "false");
+    diffModal.classList.add("open");
+  };
+
+  const closeDiffModal = () => {
+    if (!diffModal) return;
+    diffModal.setAttribute("aria-hidden", "true");
+    diffModal.classList.remove("open");
+  };
+
+  const setInterventionUI = (hasIntervention) => {
+    const signalsEnabled = !ecBypass;
+    if (diagToggle) {
+      diagToggle.classList.toggle("is-disabled", !signalsEnabled);
+      diagToggle.setAttribute("aria-disabled", signalsEnabled ? "false" : "true");
+    }
+
+    comparisonEnabled = hasIntervention && !ecBypass;
+    if (comparisonBtn) {
+      comparisonBtn.classList.toggle("is-disabled", !comparisonEnabled);
+      comparisonBtn.setAttribute("aria-disabled", comparisonEnabled ? "false" : "true");
+    }
+    if (!comparisonEnabled) {
+      comparisonMode = false;
+      comparisonBtn?.classList.remove("active");
+      closeDiffModal();
+    }
+    if (comparisonBtn) {
+      comparisonBtn.setAttribute("aria-pressed", comparisonMode && comparisonEnabled ? "true" : "false");
+    }
+
+  };
+
+  const getLatestAssistantBubble = () => {
+    const bubbles = chat.querySelectorAll(".bubble.assistant");
+    return bubbles.length ? bubbles[bubbles.length - 1] : null;
+  };
+
+  const renderDiffModal = () => {
+    if (!diffModal || !diffLeftEl || !diffRightEl) return;
+    const bubble = getLatestAssistantBubble();
+    if (!bubble) {
+      diffLeftEl.innerHTML = "<div class=\"diff-line diff-empty\">No assistant response yet.</div>";
+      diffRightEl.innerHTML = "<div class=\"diff-line diff-empty\">No assistant response yet.</div>";
+      return;
+    }
+    const original = bubble.dataset.original || "";
+    const final = bubble.dataset.final || bubble.textContent || "";
+    const leftText = getViewText(diffLeft, { original, final });
+    const rightText = getViewText(diffRight, { original, final });
+    const leftLabel = labelForView(diffLeft);
+    const rightLabel = labelForView(diffRight);
+    if (diffTitle) diffTitle.textContent = `Diff: ${leftLabel} → ${rightLabel}`;
+    if (diffLeftLabel) diffLeftLabel.textContent = leftLabel;
+    if (diffRightLabel) diffRightLabel.textContent = rightLabel;
+    const greenSide = getGreenSide(diffLeft, diffRight);
+    const split = renderSplitDiff(leftText, rightText, greenSide);
+    diffLeftEl.innerHTML = split.left;
+    diffRightEl.innerHTML = split.right;
+  };
+
+  if (diffModal) {
+    diffModal.addEventListener("click", (e) => {
+      const close = e.target.closest("[data-diff-close]");
+      if (!close) return;
+      closeDiffModal();
+    });
+  }
+
+  // Run after all dependent helper functions are initialized.
+  renderAssistantBubbles();
+  setInterventionUI(hasLatestIntervention());
+
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      form.requestSubmit();
+    }
+  });
+
+  input.addEventListener("input", () => {
+    syncSendState();
+    autoSizeInput();
+  });
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (turnRunning) return;
+    const msg = input.value.trim();
+    if (!msg) return;
+    const empty = chat.querySelector(".empty");
+    if (empty) empty.remove();
+
+    const userDiv = document.createElement("div");
+    userDiv.className = "turn";
+    userDiv.innerHTML = `<div class="role user">You</div><div class="bubble user"></div>`;
+    userDiv.querySelector(".bubble").textContent = msg;
+    chat.appendChild(userDiv);
+    scrollToBottomClean();
+    input.value = "";
+    autoSizeInput();
+    syncSendState();
+    appendThinkingTurn();
+    setTurnRunning(true);
+    const thinkingStartedAt = performance.now();
+    const minThinkingMs = 450;
+    activeController = new AbortController();
+
+    try {
+      const res = await fetch("/send", {
+        method: "POST",
+        body: new URLSearchParams({ user_input: msg }),
+        signal: activeController.signal,
+      });
+      if (!res.ok) throw new Error(`Request failed: ${res.status}`);
+      const html = await res.text();
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(html, "text/html");
+      const newChat = doc.querySelector(".chat");
+      const newJson = doc.querySelector(".json");
+      const elapsed = performance.now() - thinkingStartedAt;
+      const remaining = Math.max(0, minThinkingMs - elapsed);
+      if (remaining > 0) {
+        await new Promise((resolve) => setTimeout(resolve, remaining));
+      }
+      if (newChat && newJson) {
+        chat.innerHTML = newChat.innerHTML;
+        renderAssistantBubbles();
+        const liveJson = document.querySelector(".json");
+        if (liveJson) liveJson.innerHTML = newJson.innerHTML;
+        setInterventionUI(hasLatestIntervention());
+      }
+      scrollToBottomClean();
+      setTurnRunning(false);
+    } catch (err) {
+      if (err && err.name === "AbortError") {
+        removeThinkingTurn();
+        setTurnRunning(false);
+        return;
+      }
+      console.error("Error:", err);
+      removeThinkingTurn();
+      setTurnRunning(false);
+    } finally {
+      activeController = null;
+    }
+  });
+
+  stopBtn?.addEventListener("click", async () => {
+    if (!turnRunning) return;
+    if (activeController) activeController.abort();
+    try {
+      await fetch("/stop", { method: "POST" });
+    } catch (err) {
+      console.error("Stop signal failed:", err);
+    }
+    removeThinkingTurn();
+    setTurnRunning(false);
+  });
+
+  const openDiag = () => {
+    if (!diagSidebar) return;
+    const headerEl = document.querySelector(".chat-header");
+    const headerRect = headerEl ? headerEl.getBoundingClientRect() : null;
+    const top = headerRect ? Math.max(0, Math.round(headerRect.bottom)) : 96;
+    const bottomGap = 16;
+    const height = Math.max(240, window.innerHeight - top - bottomGap);
+    diagSidebar.style.top = `${top}px`;
+    diagSidebar.style.height = `${height}px`;
+    diagSidebar.classList.add("open");
+    document.querySelector(".workspace")?.classList.add("diag-open");
+    document.querySelector(".container")?.classList.add("diag-open");
+    diagSidebar.setAttribute("aria-hidden", "false");
+    diagToggle?.classList.add("active");
+    diagToggle?.setAttribute("aria-pressed", "true");
+    comparisonBtn?.classList.remove("active");
+    comparisonMode = false;
+    setInterventionUI(hasLatestIntervention());
+  };
+
+  const closeDiag = () => {
+    if (!diagSidebar) return;
+    diagSidebar.classList.remove("open");
+    document.querySelector(".workspace")?.classList.remove("diag-open");
+    document.querySelector(".container")?.classList.remove("diag-open");
+    diagSidebar.setAttribute("aria-hidden", "true");
+    diagToggle?.classList.remove("active");
+    diagToggle?.setAttribute("aria-pressed", "false");
+  };
+
+  const toggleDiag = () => {
+    if (ecBypass) return;
+    if (!diagSidebar) return;
+    const isOpen = diagSidebar.classList.contains("open");
+    if (isOpen) {
+      closeDiag();
+      return;
+    }
+    openDiag();
+  };
+
+  const openComparison = () => {
+    if (!comparisonEnabled) return;
+    comparisonMode = true;
+    diffLeft = "final";
+    diffRight = "original";
+    closeDiag();
+    comparisonBtn?.classList.add("active");
+    diagToggle?.classList.remove("active");
+    renderDiffModal();
+    openDiffModal();
+    setInterventionUI(hasLatestIntervention());
+  };
+
+  const closeComparison = () => {
+    comparisonMode = false;
+    comparisonBtn?.classList.remove("active");
+    closeDiffModal();
+    setInterventionUI(hasLatestIntervention());
+  };
+
+  const renderBypassMode = () => {
+    if (bypassBtn) {
+      bypassBtn.classList.toggle("active", ecBypass);
+      bypassBtn.setAttribute("aria-pressed", ecBypass ? "true" : "false");
+    }
+    if (modeIndicator) {
+      modeIndicator.textContent = ecBypass ? "Original-only mode" : "";
+      modeIndicator.classList.toggle("active", ecBypass);
+    }
+    if (container) {
+      container.dataset.ecBypass = ecBypass ? "true" : "false";
+      container.classList.toggle("ec-bypass", ecBypass);
+    }
+  };
+
+  const setBypassMode = (next) => {
+    ecBypass = !!next;
+    if (ecBypass) {
+      closeDiag();
+      closeComparison();
+    }
+    renderBypassMode();
+    setInterventionUI(hasLatestIntervention());
+  };
+
+  const toggleBypassMode = async () => {
+    const next = !ecBypass;
+    const prev = ecBypass;
+    // Optimistic UI: reflect toggle immediately for clear user feedback.
+    setBypassMode(next);
+    try {
+      const res = await fetch("/mode", {
+        method: "POST",
+        body: new URLSearchParams({ bypass: String(next) }),
+      });
+      if (!res.ok) throw new Error(`Mode toggle failed: ${res.status}`);
+      const data = await res.json();
+      setBypassMode(!!data.bypass_ec);
+    } catch (err) {
+      console.error(err);
+      setBypassMode(prev);
+    }
+  };
+
+  const toggleComparison = () => {
+    if (comparisonMode) {
+      closeComparison();
+      return;
+    }
+    openComparison();
+  };
+
+  const resetConversation = async () => {
+    try {
+      const res = await fetch("/reset", { method: "POST" });
+      if (!res.ok) throw new Error(`Reset failed: ${res.status}`);
+      window.location.href = "/";
+    } catch (err) {
+      console.error(err);
+      window.location.href = "/";
+    }
+  };
+
+  if (diagToggle) {
+    diagToggle.setAttribute("aria-pressed", "false");
+    diagToggle.addEventListener("click", toggleDiag);
+  }
+  if (comparisonBtn) comparisonBtn.addEventListener("click", toggleComparison);
+  if (bypassBtn) bypassBtn.addEventListener("click", toggleBypassMode);
+  if (resetChatBtn) resetChatBtn.addEventListener("click", resetConversation);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && comparisonMode) {
+      closeComparison();
+    }
+  });
+
+  renderBypassMode();
+});
+</script>
+</body>
+</html>
