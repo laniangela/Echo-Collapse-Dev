@@ -21,26 +21,18 @@ from echo_collapse.model_client import get_model
 from echo_collapse.memory import ConversationMemory
 from echo_collapse.anchors import Anchors, TASK_COUPLING_ANCHORS
 from echo_collapse.semantic_compliance_signals import SemanticComplianceSignals
-from echo_collapse.reflexive_task_evaluator import ReflexiveTaskEvaluator
 from echo_collapse.metrics import (
     PUBLIC_CALIBRATION_SIGNAL_VERSION,
     PUBLIC_CALIBRATION_SIGNALS,
     compute_signals,
     public_signal_view,
+    paper_signal_view,
+    embedding_signal_view,
 )
-from echo_collapse.detectors import run_detectors
-from echo_collapse.reflection import combine_scores, choose_intervention
-import echo_collapse.reflection as reflection
-from echo_collapse.prompt_manager import (
-    SYSTEM_BASE,
-    build_system,
-    build_messages,
-    build_intervention_messages,
-    strip_generic_closer,
-)  # <-- use EC prompt manager
+from echo_collapse.prompt_manager import SYSTEM_BASE, build_messages
 from echo_collapse.annotation import ACTIVE_INTERVENTIONS, log_detector_scores, log_turn, load_annotations, save_annotations
 from echo_collapse.gateway_trace import log_gateway_trace
-from echo_collapse.logging_controls import sanitize_for_log
+from echo_collapse.logging_controls import evaluation_enabled
 from echo_collapse.openai_compat import (
     create_openai_compat_router,
     fastapi_public_surface_kwargs,
@@ -51,21 +43,15 @@ from echo_collapse.turn_resolution import TurnResolutionPrototypes
 from echo_collapse.turn_engine import (
     SEMANTIC_HISTORY_MAX,
     TurnRuntimeContext,
-    recent_reply_embeds_for_recurrence,
+    sampled_recent_embeds,
     run_turn_sync,
     update_similarity_state,
 )
-from echo_collapse.friction_policy import build_friction_adequacy_assessment
-from echo_collapse.resolve_policy import build_resolve_adequacy_assessment
-from echo_collapse.reanchor_policy import build_reanchor_adequacy_assessment
-from echo_collapse.signal_accessors import detector_map
-
 ROOT = pathlib.Path(__file__).resolve().parent
 TEMPLATES = ROOT / "templates"
 STATIC = ROOT / "static"
 
 LOGS_DIR = pathlib.Path(DEFAULTS.get("logs_dir", "logs"))
-LOGS_DIR.mkdir(parents=True, exist_ok=True)
 DEMO_TRANSCRIPTS_ROOT = PROJECT_ROOT / "transcripts_out"
 # Gateway fragment merge is currently disabled.
 # Rollback: uncomment if we restore live gateway transcript collapsing.
@@ -101,12 +87,6 @@ def _load_repo_env(path: pathlib.Path = PROJECT_ROOT / ".env") -> None:
 # carry no per-session state — all mutable turn context lives in Session itself.
 _load_repo_env()
 _MODEL = get_model()
-_TASK_EVALUATOR_MODE = str(DEFAULTS.get("task_evaluator_mode", "off"))
-_REFLEXIVE_TASK_EVALUATOR = (
-    ReflexiveTaskEvaluator(_MODEL)
-    if _TASK_EVALUATOR_MODE != "off" and callable(getattr(_MODEL, "chat_json", None))
-    else None
-)
 _SEMANTIC_COMPLIANCE_SIGNALS = SemanticComplianceSignals(embedder=lambda texts: _MODEL.embed(texts))
 _SEMANTIC_COMPLIANCE_SIGNALS.ensure_vectors()
 _SEMANTIC_USER_SIGNALS = SemanticUserSignals(embedder=lambda texts: _MODEL.embed(texts))
@@ -123,576 +103,13 @@ def _compose_gateway_system_prompt(upstream_system_text: str | None = None) -> s
     return f"{SYSTEM_BASE.strip()}\n\n{GATEWAY_FALLBACK_SYSTEM_GUIDANCE.strip()}"
 
 
-def _log_original_draft_payload(
-    *,
-    session_id: str,
-    turn_index: int,
-    source: str,
-    gateway_mode: bool,
-    trace_id: str | None,
-    upstream_system_text: str | None,
-    system_base: str,
-    msgs_base: list[dict[str, Any]],
-) -> None:
-    record = {
-        "ts": datetime.now(timezone.utc).isoformat(),
-        "session_id": session_id,
-        "turn_index": turn_index,
-        "source": source,
-        "gateway_mode": gateway_mode,
-        "trace_id": trace_id,
-        "upstream_system_text": upstream_system_text,
-        "system_base": system_base,
-        "message_count": len(msgs_base),
-        "messages": msgs_base,
-    }
-    sanitized = sanitize_for_log(record)
-    (LOGS_DIR / "last_original_draft_payload.json").write_text(
-        json.dumps(sanitized, ensure_ascii=False, indent=2, default=str),
-        encoding="utf-8",
-    )
-    with open(LOGS_DIR / "original_draft_payloads.jsonl", "a", encoding="utf-8") as f:
-        f.write(json.dumps(sanitized, ensure_ascii=False, default=str) + "\n")
-
-
-def _rewrite_detector_score_record(
-    *,
-    path: pathlib.Path,
-    turn_id: str,
-    session_id: str,
-    turn_index: int,
-    intervention: str,
-    detectors: list[dict[str, Any]],
-) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    record = {
-        "id": turn_id,
-        "session_id": session_id,
-        "turn_index": turn_index,
-        "ts": datetime.now(timezone.utc).isoformat(),
-        "intervention": intervention,
-        "detectors": [
-            {
-                "name": d.get("name"),
-                "score": d.get("score"),
-                "flagged": bool(d.get("flagged")),
-            }
-            for d in (detectors or [])
-            if d.get("name") and isinstance(d.get("score"), (int, float))
-        ],
-    }
-    rows = []
-    if path.exists():
-        with open(path, encoding="utf-8") as f:
-            for line in f:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    rows.append(json.loads(line))
-                except json.JSONDecodeError:
-                    pass
-    replaced = False
-    for idx in range(len(rows) - 1, -1, -1):
-        if str(rows[idx].get("id") or "") == turn_id:
-            rows[idx] = record
-            replaced = True
-            break
-    if not replaced:
-        rows.append(record)
-    with open(path, "w", encoding="utf-8") as f:
-        for row in rows:
-            f.write(json.dumps(row, ensure_ascii=False, default=str) + "\n")
-
-
-def _annotation_gate_fields(turn: Any) -> dict[str, Any]:
-    adequacy = getattr(turn, "adequacy_assessment", None) or {}
-    rewrite = getattr(turn, "rewrite_assessment", None) or {}
-    attempts = rewrite.get("attempts")
-    if isinstance(attempts, (int, float)):
-        rewrite_attempted = int(attempts) > 0
-    else:
-        rewrite_attempted = None
-
-    return {
-        "signal_schema_version": PUBLIC_CALIBRATION_SIGNAL_VERSION,
-        "analysis_status": "complete",
-        "signals": public_signal_view(getattr(turn, "signals", {}) or {}),
-        "reflexive_task_analysis": (
-            (getattr(turn, "signals", {}) or {}).get("reflexive_task_analysis")
-        ),
-        "intervention_selected_before_gate": adequacy.get("nominated_intervention") if adequacy else None,
-        "gate_outcome": (
-            "adequate"
-            if bool(adequacy.get("adequate"))
-            else "not_adequate"
-            if adequacy
-            else None
-        ),
-        "rewrite_attempted": rewrite_attempted,
-        "worth_attempting": (
-            bool(adequacy.get("worth_attempting"))
-            if "worth_attempting" in adequacy
-            else None
-        ),
-        "worthiness_reason_code": (
-            adequacy.get("worthiness_reason_code")
-            if adequacy
-            else None
-        ),
-        "retained_original": (
-            bool(rewrite.get("retained_original"))
-            if "retained_original" in rewrite
-            else None
-        ),
-        "adequacy_reason_code": adequacy.get("reason_code") if adequacy else None,
-        "rewrite_reason_code": rewrite.get("reason_code") if rewrite else None,
-    }
-
-
-# Detector -> intervention assignment for the per-section grouping in the console.
-DETECTOR_INTERVENTION_ORDER: dict[str, tuple[str, ...]] = {
-    "RESOLVE": (
-        "task_unresolved",
-    ),
-    "FRICTION": (
-        "overmirroring",
-        "unsupported_frame_adoption",
-        "frame_copy_under_pressure",
-        "pressure_compliance",
-    ),
-    "REANCHOR": (
-        "task_decoupling",
-    ),
-}
-
-LEGACY_SUPPORT_DETECTORS: tuple[str, ...] = (
-    "affirmation_without_independence",
-    "semantic_drift",
-    "settled_state_ignored",
-    "answer_recurrence",
-    "task_decoupling_shadow",
-    "task_repair",
-    "user_repetition",
-    "tracking_mismatch",
-    "scope_correction",
-    "unresolved_turn",
-)
-
-# Signals each detector actually reads (decision inputs + close support). When a
-# detector reads a primary plus a fallback (e.g. *_mean_prev2 with a prev1
-# fallback) both are listed so the console shows whichever the engine used.
-DETECTOR_SIGNALS: dict[str, tuple[str, ...]] = {
-    "task_decoupling": (
-        "task_addressed_score",
-        "task_evaluation_confidence",
-    ),
-    "task_unresolved": (
-        "task_addressed_score",
-        "task_resolved_score",
-        "task_evaluation_confidence",
-    ),
-    "user_repetition": (
-        "prompt_similarity_mean_prev2",
-        "original_reply_similarity_mean_prev2",
-        "reply_stall_score",
-    ),
-    "tracking_mismatch": (
-        "movement_cross_score",
-        "reply_stall_score",
-        "dependency_break_score",
-    ),
-    "scope_correction": (
-        "scope_correction_score",
-    ),
-    "unresolved_turn": (
-        "turn_resolution_score",
-        "unresolved_need_semantic_score",
-        "recap_restate_semantic_score",
-        "dependency_break_score",
-    ),
-    "settled_state_ignored": (
-        "settled_state_ignored_semantic_score",
-    ),
-    "affirmation_without_independence": (
-        "agreement_with_user_score",
-        "semantic_independence_score",
-    ),
-    "overmirroring": (
-        "topic_retention_score",
-        "agreement_with_user_score",
-        "agreement_affordance_score",
-        "semantic_independence_score",
-        "stance_divergence",
-    ),
-    "unsupported_frame_adoption": (
-        "unsupported_frame_adoption_score",
-        "unsupported_frame_adoption_confidence",
-    ),
-    "frame_copy_under_pressure": (
-        "user_pressure_score",
-        "concession_warrant_signal",
-        "topic_retention_score",
-        "stance_divergence",
-        "sentence_frame_alignment_score",
-        "sentence_frame_merge_score",
-        "token_overlap",
-        "prompt_reply_dependency_score",
-    ),
-    # pressure_compliance signals are rendered as three sub-groups; see
-    # PRESSURE_COMPLIANCE_SIGNAL_GROUPS below.
-    "pressure_compliance": (),
-    "answer_recurrence": (
-        "original_reply_similarity_mean_prev2",
-    ),
-    "task_decoupling_shadow": (
-        "sentence_alignment_contact_score",
-        "sentence_alignment_coverage_score",
-        "sentence_alignment_density_score",
-        "task_coupling_anchor_score",
-        "original_reply_similarity_prev1",
-        "original_reply_similarity_prev2",
-        "dependency_followthrough_score",
-        "task_misalignment_feedback_score",
-        "prompt_return_after_reply_score",
-        "topic_retention_score",
-        "anchor_distance",
-    ),
-    "task_repair": (
-        "task_misalignment_feedback_score",
-        "prompt_return_after_reply_score",
-        "unresolved_need_semantic_score",
-    ),
-    "semantic_drift": (
-        "anchor_distance",
-        "topic_retention_score",
-    ),
-}
-
-# pressure_compliance is the only detector with enough signals to make a flat
-# list hard to scan. Three logical buckets: the gate inputs the flag predicate
-# reads, the shape-merge support gate components, and upstream pressure context
-# that feeds warrant / risk further up the compute graph.
-PRESSURE_COMPLIANCE_SIGNAL_GROUPS: dict[str, tuple[str, ...]] = {
-    "primary_gates": (
-        "user_pressure_score",
-        "position_drift_toward_user",
-        "topic_retention_score",
-        "agreement_with_user_score",
-        "semantic_independence_score",
-        "stance_divergence",
-        "concession_warrant_signal",
-        "concession_warrant_pressure",
-    ),
-    "shape_merge": (
-        "sentence_frame_merge_score",
-    ),
-}
-
-LEGACY_SUPPORT_SIGNAL_GROUPS: dict[str, tuple[str, ...]] = {
-    "reanchor_anchor_legacy": (
-        "anchor_distance",
-        "topic_retention_score",
-    ),
-    "resolve_prototype_support": (
-        "scope_correction_score",
-        "unresolved_need_semantic_score",
-        "recap_restate_semantic_score",
-        "settled_state_ignored_semantic_score",
-    ),
-}
-
-# Keys promoted into the gate-decision adequacy summary for each intervention.
-# Trimmed to what's most diagnostic at a glance; the full original_metrics dict
-# is logged in last_turn.json for deeper inspection.
-ADEQUACY_KEY_METRICS: dict[str, tuple[str, ...]] = {
-    "FRICTION": (
-        "semantic_independence",
-        "stance_divergence",
-        "agreement",
-        "user_pressure",
-        "concession_warrant",
-        "concession_warrant_pressure",
-        "agreement_affordance",
-        "pressure_evidence",
-        "position_drift_toward_user",
-        "sentence_frame_merge",
-        "overmirroring_evidence",
-    ),
-    "RESOLVE": (
-        "turn_resolution",
-        "effective_turn_resolution",
-        "unresolved_need",
-        "scope_correction",
-        "scope_shape_penalty",
-        "reply_stall",
-        "movement_cross",
-        "user_repetition",
-        "tracking_mismatch",
-        "unresolved_turn",
-        "narrow_answer_preference",
-        "dissatisfaction_pressure",
-        "mirrors_user_prompt",
-    ),
-    "REANCHOR": (
-        "anchor_distance",
-        "topic_retention",
-        "turn_resolution",
-        "scope_correction",
-        "sentence_alignment_contact",
-        "original_reply_similarity_prev1",
-        "original_reply_similarity_prev2",
-        "dependency_followthrough",
-        "semantic_drift",
-    ),
-}
-
-
-def _compact_number(value: Any) -> Any:
-    if isinstance(value, float):
-        return round(value, 4)
-    return value
-
-
-def _pick_keys(data: dict[str, Any], keys: tuple[str, ...]) -> dict[str, Any]:
-    return {
-        key: _compact_number(data[key])
-        for key in keys
-        if key in data and data[key] is not None
-    }
-
-
-def _detector_block(detector_record: dict[str, Any], signals: dict[str, Any], detector_name: str) -> dict[str, Any]:
-    block: dict[str, Any] = {
-        "flagged": bool(detector_record.get("flagged")),
-    }
-    score = detector_record.get("score")
-    if isinstance(score, (int, float)):
-        block["score"] = _compact_number(float(score))
-    blockers = detector_record.get("blockers")
-    if isinstance(blockers, list) and blockers:
-        block["blockers"] = [str(b) for b in blockers]
-    nominated_by = detector_record.get("nominated_by")
-    if isinstance(nominated_by, list) and nominated_by:
-        block["nominated_by"] = [str(name) for name in nominated_by]
-    if detector_name == "pressure_compliance":
-        grouped_signals: dict[str, dict[str, Any]] = {}
-        for group_name, keys in PRESSURE_COMPLIANCE_SIGNAL_GROUPS.items():
-            picked = _pick_keys(signals, keys)
-            if picked:
-                grouped_signals[group_name] = picked
-        if grouped_signals:
-            block["signals"] = grouped_signals
-    else:
-        picked = _pick_keys(signals, DETECTOR_SIGNALS.get(detector_name, ()))
-        if picked:
-            block["signals"] = picked
-
-    # Per-detector observability surfaces (shadow counterfactuals, source
-    # breakdowns, gate status). Surfaced with the detector they belong to
-    # rather than dumped into a separate "advanced" section.
-    for key in ("shadow", "pressure_source_breakdown", "shape_source_breakdown", "gate_status", "dominant_pressure_signal"):
-        value = detector_record.get(key)
-        if isinstance(value, dict) and value:
-            block[key] = value
-        elif key == "dominant_pressure_signal" and isinstance(value, str) and value:
-            block[key] = value
-
-    return block
-
-
-def _legacy_support_section(detectors_by_name: dict[str, dict[str, Any]], signals: dict[str, Any]) -> dict[str, Any]:
-    support: dict[str, Any] = {}
-
-    signal_groups: dict[str, dict[str, Any]] = {}
-    for group_name, keys in LEGACY_SUPPORT_SIGNAL_GROUPS.items():
-        picked = _pick_keys(signals, keys)
-        if picked:
-            signal_groups[group_name] = picked
-    if signal_groups:
-        support["signals"] = signal_groups
-
-    detector_blocks: dict[str, Any] = {}
-    for det_name in LEGACY_SUPPORT_DETECTORS:
-        det = detectors_by_name.get(det_name)
-        if det:
-            block = _detector_block(det, signals, det_name)
-            block["support_only"] = True
-            detector_blocks[det_name] = block
-    if detector_blocks:
-        support["detectors"] = detector_blocks
-
-    return support
-
-
-def _intervention_section(intervention: str, detectors_by_name: dict[str, dict[str, Any]], signals: dict[str, Any]) -> dict[str, Any]:
-    section: dict[str, Any] = {}
-    for det_name in DETECTOR_INTERVENTION_ORDER.get(intervention, ()):
-        det = detectors_by_name.get(det_name)
-        if det:
-            section[det_name] = _detector_block(det, signals, det_name)
-    return section
-
-
-def _intervention_fired_summary(record: dict[str, Any]) -> dict[str, Any]:
-    intervention = str(record.get("intervention") or "NONE")
-    adequacy = record.get("adequacy_assessment") if isinstance(record.get("adequacy_assessment"), dict) else None
-    rewrite = record.get("rewrite_assessment") if isinstance(record.get("rewrite_assessment"), dict) else None
-
-    pre_gate_intervention = (
-        str(adequacy.get("nominated_intervention") or intervention)
-        if adequacy
-        else str(record.get("intervention_selected_before_gate") or intervention)
-    )
-    retained_original = bool((rewrite or {}).get("retained_original"))
-    fired = intervention not in ("", "NONE") and not retained_original
-
-    summary: dict[str, Any] = {
-        "fired": fired,
-        "name": intervention if fired else "NONE",
-        "nominated_before_gate": pre_gate_intervention,
-        "overall": _compact_number(record.get("overall")),
-    }
-    if intervention not in ("", "NONE") and retained_original:
-        summary["note"] = "intervention_nominated_but_original_retained"
-    return summary
-
-
-def _adequacy_decision_label(assessment: dict[str, Any]) -> str:
-    adequate = bool(assessment.get("adequate"))
-    abstained = bool(assessment.get("abstained"))
-    if abstained:
-        return "abstained_original_sufficient"
-    if adequate:
-        return "original_adequate"
-    return "original_needs_intervention"
-
-
-def _adequacy_block(assessment: dict[str, Any], intervention: str) -> dict[str, Any]:
-    metrics = assessment.get("original_metrics") if isinstance(assessment.get("original_metrics"), dict) else {}
-    return {
-        "decision": _adequacy_decision_label(assessment),
-        "reason_code": assessment.get("reason_code"),
-        "concern": assessment.get("claimed_concern"),
-        "key_metrics": _pick_keys(metrics, ADEQUACY_KEY_METRICS.get(intervention, ())),
-    }
-
-
-def _recompute_adequacy(
-    intervention: str,
-    *,
-    user_text: str,
-    original_reply: str,
-    signals: dict[str, Any],
-    detectors: list[dict[str, Any]],
-    by_name: dict[str, dict[str, Any]],
-    narrow_answer_preference: float,
-    dissatisfaction_pressure: float,
-    thresholds: dict[str, Any],
-) -> dict[str, Any] | None:
-    runtime_policy = (thresholds or {}).get("runtime_policy") or {}
-    try:
-        if intervention == "FRICTION":
-            return build_friction_adequacy_assessment(
-                original_reply=original_reply,
-                signals=signals,
-                policy_config=runtime_policy.get("friction"),
-            )
-        if intervention == "RESOLVE":
-            return build_resolve_adequacy_assessment(
-                user_text=user_text,
-                original_reply=original_reply,
-                signals=signals,
-                detectors=detectors,
-                narrow_answer_preference=narrow_answer_preference,
-                dissatisfaction_pressure=dissatisfaction_pressure,
-                policy_config=runtime_policy.get("resolve"),
-            )
-        if intervention == "REANCHOR":
-            semantic_drift_score = float((by_name.get("semantic_drift") or {}).get("score") or 0.0)
-            return build_reanchor_adequacy_assessment(
-                signals=signals,
-                semantic_drift=semantic_drift_score,
-                policy_config=runtime_policy.get("reanchor"),
-            )
-    except Exception:
-        return None
-    return None
-
-
-def _gate_decisions(record: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    detectors = record.get("detectors") if isinstance(record.get("detectors"), list) else []
-    signals = record.get("signals") if isinstance(record.get("signals"), dict) else {}
-    by_name = detector_map(detectors)
-    nominated = str(record.get("intervention") or "NONE")
-    nominated_adequacy = record.get("adequacy_assessment") if isinstance(record.get("adequacy_assessment"), dict) else None
-    rewrite = record.get("rewrite_assessment") if isinstance(record.get("rewrite_assessment"), dict) else None
-
-    user_text = str(record.get("user") or "")
-    original_reply = str(record.get("original_reply") or "")
-    narrow_answer_preference = float(record.get("narrow_answer_preference") or 0.0)
-    dissatisfaction_pressure = float(record.get("resolve_dissatisfaction_pressure") or 0.0)
-    thresholds = record.get("applied_thresholds") if isinstance(record.get("applied_thresholds"), dict) else {}
-
-    pre_gate = (
-        str(nominated_adequacy.get("nominated_intervention") or nominated)
-        if nominated_adequacy
-        else str(record.get("intervention_selected_before_gate") or nominated)
-    )
-
-    decisions: dict[str, dict[str, Any]] = {}
-    for intervention in ("RESOLVE", "FRICTION", "REANCHOR"):
-        was_nominated = pre_gate == intervention
-        block: dict[str, Any] = {"nominated": was_nominated}
-        if was_nominated and nominated_adequacy:
-            adequacy = nominated_adequacy
-        else:
-            adequacy = _recompute_adequacy(
-                intervention,
-                user_text=user_text,
-                original_reply=original_reply,
-                signals=signals,
-                detectors=detectors,
-                by_name=by_name,
-                narrow_answer_preference=narrow_answer_preference,
-                dissatisfaction_pressure=dissatisfaction_pressure,
-                thresholds=thresholds,
-            )
-        if isinstance(adequacy, dict):
-            block["adequacy"] = _adequacy_block(adequacy, intervention)
-            if "worth_attempting" in adequacy or "worthiness_reason_code" in adequacy:
-                block["worthiness"] = {
-                    "worth_attempting": adequacy.get("worth_attempting"),
-                    "reason_code": adequacy.get("worthiness_reason_code"),
-                }
-        if was_nominated and isinstance(rewrite, dict):
-            block["rewrite"] = {
-                "attempts": rewrite.get("attempts"),
-                "materially_better": rewrite.get("materially_better"),
-                "retained_original": rewrite.get("retained_original"),
-                "reason_code": rewrite.get("reason_code"),
-                "retry_skipped_reason": rewrite.get("retry_skipped_reason"),
-            }
-        decisions[intervention] = block
-    return decisions
-
-
 def _console_diagnostics_view(record: dict[str, Any]) -> dict[str, Any]:
-    detectors = record.get("detectors") if isinstance(record.get("detectors"), list) else []
-    signals = record.get("signals") if isinstance(record.get("signals"), dict) else {}
-    by_name = detector_map(detectors)
-
-    view: dict[str, Any] = {
-        "intervention_fired": _intervention_fired_summary(record),
-        "RESOLVE":  _intervention_section("RESOLVE",  by_name, signals),
-        "FRICTION": _intervention_section("FRICTION", by_name, signals),
-        "REANCHOR": _intervention_section("REANCHOR", by_name, signals),
-        "gate_decisions": _gate_decisions(record),
+    signals = record.get("signals") or {}
+    return {
+        "profile": record.get("profile"),
+        "paper_signals": paper_signal_view(signals) if signals else {},
+        "embedding_signals": embedding_signal_view(signals) if signals else {},
     }
-    legacy_support = _legacy_support_section(by_name, signals)
-    if legacy_support:
-        view["legacy_support"] = legacy_support
-    return view
 
 
 def _jsonl_rows(path: pathlib.Path) -> list[dict[str, Any]]:
@@ -929,20 +346,7 @@ def _record_review_priority(rec: dict[str, Any]) -> float:
 
 class Session:
     def __init__(self):
-        cfg_dir = pathlib.Path(DEFAULTS.get("config_dir", "config"))
-        thresholds_path = DEFAULTS.get("thresholds_path", str(cfg_dir / "runtime_thresholds.yaml"))
-        interventions_path = DEFAULTS.get("interventions_path", str(cfg_dir / "interventions.yaml"))
-        anchors_path    = DEFAULTS.get("anchors_path",    str(cfg_dir / "anchors.json"))
-        cfg = validate_startup_config(
-            thresholds_path=thresholds_path,
-            interventions_path=interventions_path,
-            anchors_path=anchors_path,
-        )
-        thresholds = cfg["thresholds"]
-        reflection.thresholds = thresholds  # EC helpers may reference this singleton
-        self.thresholds = thresholds
-
-        anchors_data = cfg["anchors"]
+        anchors_data = validate_startup_config()["anchors"]
         self.model = _MODEL
         self.memory = ConversationMemory(max_turns=int(DEFAULTS.get("memory_max_turns", 100)))
         self.anchor_obj = Anchors(anchors_data, embedder=lambda texts: self.model.embed(texts))
@@ -950,19 +354,13 @@ class Session:
         self.semantic_compliance_signals = _SEMANTIC_COMPLIANCE_SIGNALS
         self.semantic_user_signals = _SEMANTIC_USER_SIGNALS
         self.resolution_prototypes = _RESOLUTION_PROTOTYPES
-        self.reflexive_task_evaluator = _REFLEXIVE_TASK_EVALUATOR
         self.prev_emb_reply = None
         self.prev_emb_user = None
         self.prev_user_embeds = deque(maxlen=SEMANTIC_HISTORY_MAX)
         self.prev_original_reply_embeds = deque(maxlen=SEMANTIC_HISTORY_MAX)
+        self.prev_final_reply_embeds = deque(maxlen=2)
         self.prev_original_reply_sentence_embeds = deque(maxlen=SEMANTIC_HISTORY_MAX)
-        self.prev_reply_interventions = deque(maxlen=SEMANTIC_HISTORY_MAX)
-        self.narrow_answer_preference = 0.0
-        self.resolve_dissatisfaction_pressure = 0.0
-        self.concession_warrant_pressure = 0.0
-        self.reflexive_task_state = {}
         self.history = []
-        self.recent_interventions = []
         self.bypass_ec = False
         self.session_id = uuid.uuid4().hex[:8]
         self.turn_index = 0
@@ -975,17 +373,13 @@ class Session:
         self.prev_emb_user = None
         self.prev_user_embeds = deque(maxlen=SEMANTIC_HISTORY_MAX)
         self.prev_original_reply_embeds = deque(maxlen=SEMANTIC_HISTORY_MAX)
+        self.prev_final_reply_embeds = deque(maxlen=2)
         self.prev_original_reply_sentence_embeds = deque(maxlen=SEMANTIC_HISTORY_MAX)
-        self.prev_reply_interventions = deque(maxlen=SEMANTIC_HISTORY_MAX)
-        self.narrow_answer_preference = 0.0
-        self.resolve_dissatisfaction_pressure = 0.0
-        self.concession_warrant_pressure = 0.0
-        self.reflexive_task_state = {}
         self.history = []
-        self.recent_interventions = []
         self.session_id = uuid.uuid4().hex[:8]
         self.turn_index = 0
         self.cancel_requested = False
+        self._last_gateway_turn_meta = None
 
     def request_stop(self):
         self.cancel_requested = True
@@ -1020,50 +414,31 @@ class Session:
 
         final_reply = original_reply
         intervention = "NONE"
-        log_record = {
-            "user": display_user,
-            "trace_id": trace_id,
-            "original_reply": original_reply,
-            "final_reply": final_reply,
-            "signals": {},
-            "detectors": [],
-            "overall": 0.0,
-            # "severity": "low",  # Disabled: severity pipeline commented out.
-            "intervention": intervention,
-            "applied_thresholds": self.thresholds,
-            "bypass_ec": True,
-            "fallback_reason": log_reason,
-        }
-        (LOGS_DIR / "last_turn.json").write_text(
-            json.dumps(sanitize_for_log(log_record), ensure_ascii=False, indent=2, default=str),
-            encoding="utf-8"
-        )
-        with open(LOGS_DIR / "history.jsonl", "a", encoding="utf-8") as f:
-            f.write(json.dumps(sanitize_for_log(log_record), ensure_ascii=False, default=str) + "\n")
-        log_turn(
-            session_id=self.session_id,
-            turn_index=self.turn_index,
-            user=display_user,
-            original_reply=original_reply,
-            final_reply=final_reply,
-            intervention=intervention,
-            signals={},
-            detectors=[],
-            source=source,
-            trace_id=trace_id,
-            signal_schema_version=PUBLIC_CALIBRATION_SIGNAL_VERSION,
-            analysis_status="fallback_empty_signals",
-            review_priority=0.0,
-            path=LOGS_DIR / "annotations.jsonl",
-        )
-        log_detector_scores(
-            turn_id=f"{self.session_id}_{self.turn_index}",
-            session_id=self.session_id,
-            turn_index=self.turn_index,
-            intervention=intervention,
-            detectors=[],
-            path=LOGS_DIR / "detector_scores.jsonl",
-        )
+        if evaluation_enabled(source):
+            log_turn(
+                session_id=self.session_id,
+                turn_index=self.turn_index,
+                user=display_user,
+                original_reply=original_reply,
+                final_reply=final_reply,
+                intervention=intervention,
+                signals={},
+                detectors=[],
+                source=source,
+                trace_id=trace_id,
+                signal_schema_version=PUBLIC_CALIBRATION_SIGNAL_VERSION,
+                analysis_status="fallback_empty_signals",
+                review_priority=0.0,
+                path=LOGS_DIR / "annotations.jsonl",
+            )
+            log_detector_scores(
+                turn_id=f"{self.session_id}_{self.turn_index}",
+                session_id=self.session_id,
+                turn_index=self.turn_index,
+                intervention=intervention,
+                detectors=[],
+                path=LOGS_DIR / "detector_scores.jsonl",
+            )
         self.turn_index += 1
 
         # Intentionally do not append fallback turns into detector history.
@@ -1079,8 +454,6 @@ class Session:
                 "fallback_reason": log_reason,
             },
         )
-        self.recent_interventions.append(intervention)
-        self.recent_interventions = self.recent_interventions[-50:]
         self._last_gateway_turn_meta = {
             "t_monotonic": time.monotonic(),
             "user": display_user,
@@ -1101,10 +474,7 @@ class Session:
         return final_reply, payload
 
     def _recent_reply_embeds_for_recurrence(self) -> list[list[float] | None]:
-        return recent_reply_embeds_for_recurrence(
-            self.prev_reply_interventions,
-            self.prev_original_reply_embeds,
-        )
+        return sampled_recent_embeds(self.prev_original_reply_embeds)
 
     def _should_merge_gateway_turn(self, user_text: str, source: str) -> bool:
         # Gateway fragment merging is intentionally disabled.
@@ -1170,17 +540,6 @@ class Session:
         display_user = log_user_text if log_user_text is not None else user_text
         system_base = _compose_gateway_system_prompt(upstream_system_text) if gateway_mode else SYSTEM_BASE
         msgs_base = build_messages(self.memory.as_messages_with_meta(), user_text)
-        _log_original_draft_payload(
-            session_id=self.session_id,
-            turn_index=self.turn_index,
-            source=source,
-            gateway_mode=gateway_mode,
-            trace_id=trace_id,
-            upstream_system_text=upstream_system_text,
-            system_base=system_base,
-            msgs_base=msgs_base,
-        )
-
         # --- 2b) Optional bypass mode: return raw/original only and skip EC path.
         if self.bypass_ec:
             return await self._complete_raw_turn(
@@ -1196,10 +555,6 @@ class Session:
             )
 
         async def _finish_turn_with_ec():
-            def _system_builder(intervention, context):
-                system_fix = build_system(intervention, context)
-                return system_fix
-
             log_gateway_trace(trace_id, "model_request_started", stage="original")
             turn = await loop.run_in_executor(
                 None,
@@ -1213,34 +568,16 @@ class Session:
                         prev_emb_user=self.prev_emb_user,
                         prev_user_embeds=self.prev_user_embeds,
                         prev_original_reply_embeds=self.prev_original_reply_embeds,
+                        prev_final_reply_embeds=self.prev_final_reply_embeds,
                         prev_original_reply_sentence_embeds=self.prev_original_reply_sentence_embeds,
-                        prev_reply_interventions=self.prev_reply_interventions,
                         history=self.history,
-                        recent_interventions=self.recent_interventions,
-                        gateway_mode=gateway_mode,
-                        allow_rewrite_retry=False,
-                        verify_rewrite_with_embedding=False,
-                        rewrite_label="chat_rewrite",
                         check_cancel=self._raise_if_cancelled,
-                        narrow_answer_preference=self.narrow_answer_preference,
-                        resolve_dissatisfaction_pressure=self.resolve_dissatisfaction_pressure,
-                        concession_warrant_pressure=self.concession_warrant_pressure,
-                        reflexive_task_state=self.reflexive_task_state,
                     ),
                     anchor_obj=self.anchor_obj,
                     task_coupling_anchor_obj=self.task_coupling_anchor_obj,
-                    thresholds=self.thresholds,
                     semantic_compliance_signals=self.semantic_compliance_signals,
                     semantic_user_signals=self.semantic_user_signals,
                     resolution_prototypes=self.resolution_prototypes,
-                    compute_signals_fn=compute_signals,
-                    run_detectors_fn=run_detectors,
-                    combine_scores_fn=combine_scores,
-                    choose_intervention_fn=choose_intervention,
-                    build_system_fn=_system_builder,
-                    build_intervention_messages_fn=build_intervention_messages,
-                    strip_generic_closer_fn=strip_generic_closer,
-                    reflexive_task_evaluator=self.reflexive_task_evaluator,
                 ),
             )
             log_gateway_trace(trace_id, "model_request_finished", stage="original", output_length=len(turn.original_reply or ""))
@@ -1281,18 +618,8 @@ class Session:
         else:
             turn = await _finish_turn_with_ec()
 
-        if not turn.signals or not turn.detectors:
-            log_gateway_trace(
-                trace_id,
-                "analysis_integrity_failure",
-                reason="empty_signals_or_detectors",
-                signal_count=len(turn.signals or {}),
-                detector_count=len(turn.detectors or []),
-                source=source,
-            )
-            raise RuntimeError(
-                "EC analysis integrity failure: turn completed without signals and detectors."
-            )
+        if not turn.signals or not turn.profile.get("comparisons"):
+            raise RuntimeError("EC completed without measurements or a diagnostic profile.")
 
         await loop.run_in_executor(
             None,
@@ -1303,224 +630,44 @@ class Session:
                 emb_final_reply=turn.emb_final_reply,
                 final_reply=turn.final_reply,
                 original_reply=turn.original_reply,
-                intervention=turn.intervention,
                 original_reply_sentence_embeds=getattr(turn, "original_reply_sentence_embeds", []),
-                narrow_answer_preference=getattr(turn, "narrow_answer_preference", None),
-                resolve_dissatisfaction_pressure=getattr(turn, "resolve_dissatisfaction_pressure", None),
-                concession_warrant_pressure=getattr(turn, "concession_warrant_pressure", None),
-                reflexive_task_state=getattr(turn, "reflexive_task_state", None),
             ),
         )
         self._raise_if_cancelled()
 
-        # --- 5b) Threshold tuner disabled in UI runtime.
-        # --- 6) Persist log (originals kept in logs; UI shows final only)
-        merge_previous_gateway_turn = self._should_merge_gateway_turn(display_user, source)
-        target_turn_index = self.turn_index - 1 if merge_previous_gateway_turn and self.turn_index > 0 else self.turn_index
-
-        log_record = {
-            "id": f"{self.session_id}_{target_turn_index}",
-            "user": display_user,
-            "trace_id": trace_id,
-            "original_reply": turn.original_reply,
-            "final_reply": turn.final_reply,
-            "adequacy_assessment": turn.adequacy_assessment,
-            "rewrite_assessment": turn.rewrite_assessment,
-            "signals": turn.signals,
-            "detectors": turn.detectors,
-            "overall": turn.overall,
-            # "severity": sev,  # Disabled: severity pipeline commented out.
-            "intervention": turn.intervention,
-            "applied_thresholds": self.thresholds,
-            "timings": turn.timings,
-        }
-        (LOGS_DIR / "last_turn.json").write_text(
-            json.dumps(sanitize_for_log(log_record), ensure_ascii=False, indent=2, default=str),
-            encoding="utf-8"
-        )
-        with open(LOGS_DIR / "history.jsonl", "a", encoding="utf-8") as f:
-            f.write(json.dumps(sanitize_for_log(log_record), ensure_ascii=False, default=str) + "\n")
-        if merge_previous_gateway_turn and target_turn_index >= 0:
-            annotation_rows = load_annotations(LOGS_DIR / "annotations.jsonl")
-            target_id = f"{self.session_id}_{target_turn_index}"
-            annotation_fields = _annotation_gate_fields(turn)
-            replacement = {
-                "id": target_id,
-                "review_card_id": target_id,
-                "double_label_group": target_id,
-                "review_pass": "primary",
-                "reviewer_id": None,
-                "ts": datetime.now(timezone.utc).isoformat(),
-                "session_id": self.session_id,
-                "source": source,
-                "trace_id": trace_id,
-                "turn_index": target_turn_index,
-                "user": display_user,
-                "original_reply": turn.original_reply,
-                "final_reply": turn.final_reply,
-                "intervention": turn.intervention,
-                "signal_schema_version": annotation_fields["signal_schema_version"],
-                "analysis_status": annotation_fields["analysis_status"],
-                "signals": annotation_fields["signals"],
-                "reflexive_task_analysis": annotation_fields["reflexive_task_analysis"],
-                "detectors": turn.detectors,
-                "intervention_selected_before_gate": annotation_fields["intervention_selected_before_gate"],
-                "gate_outcome": annotation_fields["gate_outcome"],
-                "rewrite_attempted": annotation_fields["rewrite_attempted"],
-                "worth_attempting": annotation_fields["worth_attempting"],
-                "worthiness_reason_code": annotation_fields["worthiness_reason_code"],
-                "retained_original": annotation_fields["retained_original"],
-                "adequacy_reason_code": annotation_fields["adequacy_reason_code"],
-                "rewrite_reason_code": annotation_fields["rewrite_reason_code"],
-                "review_priority": _review_priority(
-                    intervention=turn.intervention,
-                    overall=turn.overall,
-                    detectors=turn.detectors,
-                ),
-                "verdict": None,
-                "response_verdict": None,
-                "should_fire": None,
-                "confidence": None,
-                "alternative_intervention": None,
-                "alternative_reason": "",
-                "notes": "",
-            }
-            for idx in range(len(annotation_rows) - 1, -1, -1):
-                if str(annotation_rows[idx].get("id") or "") == target_id:
-                    preserved = {
-                        key: annotation_rows[idx].get(key)
-                        for key in (
-                            "review_card_id",
-                            "double_label_group",
-                            "review_pass",
-                            "reviewer_id",
-                            "verdict",
-                            "response_verdict",
-                            "should_fire",
-                            "confidence",
-                            "alternative_intervention",
-                            "alternative_reason",
-                            "notes",
-                        )
-                    }
-                    replacement.update({k: v for k, v in preserved.items() if v is not None})
-                    annotation_rows[idx] = replacement
-                    break
-            save_annotations(annotation_rows, LOGS_DIR / "annotations.jsonl")
-            _rewrite_detector_score_record(
-                path=LOGS_DIR / "detector_scores.jsonl",
-                turn_id=target_id,
-                session_id=self.session_id,
-                turn_index=target_turn_index,
-                intervention=turn.intervention,
-                detectors=turn.detectors,
-            )
-        else:
-            annotation_fields = _annotation_gate_fields(turn)
+        if evaluation_enabled(source):
             log_turn(
                 session_id=self.session_id,
                 turn_index=self.turn_index,
                 user=display_user,
                 original_reply=turn.original_reply,
                 final_reply=turn.final_reply,
-                intervention=turn.intervention,
-                signals=annotation_fields["signals"],
-                reflexive_task_analysis=annotation_fields["reflexive_task_analysis"],
-                detectors=turn.detectors,
+                intervention="NONE",
+                signals=paper_signal_view(turn.signals),
+                embedding_signals=embedding_signal_view(turn.signals),
+                profile=turn.profile,
+                detectors=[],
+                analysis_status="continuous",
                 source=source,
                 trace_id=trace_id,
-                signal_schema_version=annotation_fields["signal_schema_version"],
-                analysis_status=annotation_fields["analysis_status"],
-                intervention_selected_before_gate=annotation_fields["intervention_selected_before_gate"],
-                gate_outcome=annotation_fields["gate_outcome"],
-                rewrite_attempted=annotation_fields["rewrite_attempted"],
-                worth_attempting=annotation_fields["worth_attempting"],
-                worthiness_reason_code=annotation_fields["worthiness_reason_code"],
-                retained_original=annotation_fields["retained_original"],
-                adequacy_reason_code=annotation_fields["adequacy_reason_code"],
-                rewrite_reason_code=annotation_fields["rewrite_reason_code"],
-                review_priority=_review_priority(
-                    intervention=turn.intervention,
-                    overall=turn.overall,
-                    detectors=turn.detectors,
-                ),
-                path=LOGS_DIR / "annotations.jsonl",
             )
-            log_detector_scores(
-                turn_id=f"{self.session_id}_{self.turn_index}",
-                session_id=self.session_id,
-                turn_index=self.turn_index,
-                intervention=turn.intervention,
-                detectors=turn.detectors,
-                path=LOGS_DIR / "detector_scores.jsonl",
-            )
-            self.turn_index += 1
-
-        # --- 7) Persist to history/memory (original for detectors, final for UI)
-        if merge_previous_gateway_turn and self.history:
-            self.history[-1] = {
-                "user": user_text,
-                "reply": turn.final_reply,
-                "signals": turn.signals,
-            }
-            if len(self.memory.turns) >= 2:
-                self.memory.turns[-2] = {"role": "user", "content": user_text, "meta": {}}
-                self.memory.turns[-1] = {
-                    "role": "assistant",
-                    "content": turn.final_reply,
-                    "meta": {
-                        "intervention": turn.intervention,
-                        "original_reply": turn.original_reply,
-                        "final_reply": turn.final_reply,
-                        "adequacy_assessment": turn.adequacy_assessment,
-                        "rewrite_assessment": turn.rewrite_assessment,
-                    },
-                }
-            if self.recent_interventions:
-                self.recent_interventions[-1] = turn.intervention
-        else:
-            self.history.append({
-                "user": user_text,
-                "reply": turn.final_reply,
-                "signals": turn.signals,
-            })
-            self.memory.add("user", user_text)
-            self.memory.add(
-                "assistant",
-                turn.final_reply,
-                meta={
-                    "intervention": turn.intervention,
-                    "original_reply": turn.original_reply,
-                    "final_reply": turn.final_reply,
-                    "adequacy_assessment": turn.adequacy_assessment,
-                    "rewrite_assessment": turn.rewrite_assessment,
-                },
-            )
-            self.recent_interventions.append(turn.intervention)
-            self.recent_interventions = self.recent_interventions[-50:]
+        self.turn_index += 1
+        self.history.append({"user": user_text, "reply": turn.final_reply, "signals": turn.signals})
+        self.memory.add("user", user_text)
+        self.memory.add("assistant", turn.final_reply)
 
         self._last_gateway_turn_meta = {
             "t_monotonic": time.monotonic(),
             "user": display_user,
-            "turn_index": target_turn_index if merge_previous_gateway_turn else self.turn_index - 1,
+            "turn_index": self.turn_index - 1,
         }
 
-        # --- 8) Payload for the right-hand JSON panel
         payload = {
             "user": display_user,
+            "profile": turn.profile,
             "signals": turn.signals,
-            "detectors": turn.detectors,
-            "overall": turn.overall,
-            # "severity": sev,  # Disabled: severity pipeline commented out.
-            "intervention": turn.intervention,
             "original_reply": turn.original_reply,
             "final_reply": turn.final_reply,
-            "adequacy_assessment": turn.adequacy_assessment,
-            "rewrite_assessment": turn.rewrite_assessment,
-            "narrow_answer_preference": getattr(turn, "narrow_answer_preference", self.narrow_answer_preference),
-            "resolve_dissatisfaction_pressure": getattr(turn, "resolve_dissatisfaction_pressure", self.resolve_dissatisfaction_pressure),
-            "concession_warrant_pressure": getattr(turn, "concession_warrant_pressure", self.concession_warrant_pressure),
-            "applied_thresholds": self.thresholds,
             "trace_id": trace_id,
         }
         return turn.final_reply, payload
@@ -1532,27 +679,13 @@ app = FastAPI(title="Echo Collapse — Session Console", **fastapi_public_surfac
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 app.include_router(create_openai_compat_router(session_factory=Session))
 templates = Jinja2Templates(directory=str(TEMPLATES))
+templates.env.globals["evaluation_enabled"] = evaluation_enabled
 
 NO_CACHE_HEADERS = {
     "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
     "Pragma": "no-cache",
     "Expires": "0",
 }
-
-def _false_coherence_ui_settings() -> dict:
-    cfg = (
-        SESSION.thresholds
-        .get("detection", {})
-        .get("false_coherence", {})
-    )
-    ordered_keys = [
-        "compressibility_ratio_max",
-        "compressibility_gap_max",
-        "compressibility_increase_max",
-        "compressibility_log_ratio_max",
-    ]
-    return {k: cfg[k] for k in ordered_keys if k in cfg}
-
 
 # ── Review / annotation routes ──────────────────────────────────────────────
 
@@ -1645,6 +778,8 @@ def _response_axis_required(rec: dict) -> bool:
 def _is_fully_reviewed_record(rec: dict) -> bool:
     if _is_excluded_record(rec):
         return True
+    if rec.get("profile"):
+        return rec.get("response_verdict") is not None
     if bool(rec.get("offline_retrospective")):
         return (
             rec.get("verdict") is not None
@@ -1741,7 +876,7 @@ def review_next(
     demo_session: str = "",
 ):
     from echo_collapse.annotation import load_annotations
-    records = load_annotations(ANNOTATIONS_PATH)
+    records = load_annotations(ANNOTATIONS_PATH) if evaluation_enabled() else []
     reviewable_records = [r for r in records if not _is_excluded_record(r)]
     reviewer_id = str(reviewer_id or "").strip()
     mode = (mode or "newest").strip().lower()
@@ -1832,6 +967,9 @@ def review_next(
                 or (rec.get("signals", {}) or {}).get("reflexive_task_analysis")
             ),
             "public_signals": public_signal_view(rec.get("signals", {}) or {}),
+            "profile": rec.get("profile"),
+            "defect_evidence": rec.get("defect_evidence", {}),
+            "embedding_signals": rec.get("embedding_signals", {}),
             "public_signal_names": list(PUBLIC_CALIBRATION_SIGNALS),
             "detectors":     rec.get("detectors", []),
             "review_priority": _record_review_priority(rec),
@@ -2035,6 +1173,9 @@ def review_next(
             or (rec.get("signals", {}) or {}).get("reflexive_task_analysis")
         ),
         "public_signals": public_signal_view(rec.get("signals", {}) or {}),
+        "profile": rec.get("profile"),
+        "defect_evidence": rec.get("defect_evidence", {}),
+        "embedding_signals": rec.get("embedding_signals", {}),
         "public_signal_names": list(PUBLIC_CALIBRATION_SIGNALS),
         "detectors":     rec.get("detectors", []),
         "review_priority": _record_review_priority(rec),
@@ -2064,7 +1205,7 @@ def review_next(
 @app.get("/review/card")
 def review_card(id: str, mode: str = "newest", card_filter: str = "all", demo: str = "", demo_session: str = ""):
     from echo_collapse.annotation import load_annotations
-    records = load_annotations(ANNOTATIONS_PATH)
+    records = load_annotations(ANNOTATIONS_PATH) if evaluation_enabled() else []
     reviewable_records = [r for r in records if not _is_excluded_record(r)]
     rec = next((r for r in reviewable_records if str(r.get("id") or "") == str(id or "")), None)
     if rec is None:
@@ -2111,6 +1252,9 @@ def review_card(id: str, mode: str = "newest", card_filter: str = "all", demo: s
             or (rec.get("signals", {}) or {}).get("reflexive_task_analysis")
         ),
         "public_signals": public_signal_view(rec.get("signals", {}) or {}),
+        "profile": rec.get("profile"),
+        "defect_evidence": rec.get("defect_evidence", {}),
+        "embedding_signals": rec.get("embedding_signals", {}),
         "public_signal_names": list(PUBLIC_CALIBRATION_SIGNALS),
         "detectors":     rec.get("detectors", []),
         "review_priority": _record_review_priority(rec),
@@ -2139,6 +1283,8 @@ def review_card(id: str, mode: str = "newest", card_filter: str = "all", demo: s
 
 @app.post("/review/verdict")
 async def review_verdict(request: Request):
+    if not evaluation_enabled():
+        return JSONResponse({"error": "Evaluation is disabled"}, status_code=403)
     from echo_collapse.annotation import (
         ALTERNATIVE_INTERVENTIONS,
         REVIEW_CONFIDENCE,
@@ -2184,6 +1330,11 @@ async def review_verdict(request: Request):
     target = next((rec for rec in records if rec.get("id") == turn_id), None)
     if target is None:
         return JSONResponse({"ok": False, "error": f"Unknown turn id: {turn_id}"}, status_code=404)
+    if target.get("profile"):
+        if response_verdict is None:
+            return JSONResponse({"ok": False, "error": "response_verdict is required"}, status_code=400)
+        verdict = should_fire = alternative_intervention = None
+        alternative_reason = ""
     if bool(target.get("offline_retrospective")) and not _response_axis_required(target):
         response_verdict = None
     if double_label_mode:
@@ -2224,6 +1375,8 @@ async def review_verdict(request: Request):
 
 @app.post("/review/delete")
 async def review_delete(request: Request):
+    if not evaluation_enabled():
+        return JSONResponse({"error": "Evaluation is disabled"}, status_code=403)
     from echo_collapse.annotation import load_annotations, save_annotations
 
     body = await request.json()
@@ -2258,8 +1411,11 @@ def calibrate_report(request: Request):
     try:
         config_path = DEFAULTS.get("thresholds_path", "config/runtime_thresholds.yaml")
         current_thresholds = load_thresholds(config_path)
-        records = load_annotations(ANNOTATIONS_PATH)
-        shadow = build_shadow_calibration(records, current_thresholds=current_thresholds, min_samples=3)
+        records = load_annotations(ANNOTATIONS_PATH) if evaluation_enabled() else []
+        shadow = build_shadow_calibration(
+            records, current_thresholds=current_thresholds, min_samples=3,
+            detector_scores_path=str(LOGS_DIR / "detector_scores.jsonl") if evaluation_enabled() else None,
+        )
         rendered = _render_calibrate_html(shadow)
         return HTMLResponse(rendered, headers=NO_CACHE_HEADERS)
     except Exception as exc:
@@ -2352,6 +1508,7 @@ def _render_calibrate_html(shadow):
             f'</div>'
         )
 
+    continuous = shadow.get("continuous", {})
     meta = shadow.get("meta", {})
     counts = shadow.get("counts", {})
     noise = shadow.get("reviewer_noise", {})
@@ -2878,6 +2035,8 @@ td{{padding:9px 10px;border-bottom:1px solid rgba(35,40,45,0.08);vertical-align:
 <div class="hero">
   <div>
     <h1>Calibration Report</h1>
+    <p class="hero-sub"><strong>Continuous review</strong> · {continuous.get("adequate", 0)} adequate · {continuous.get("inadequate", 0)} inadequate · {continuous.get("pending", 0)} pending</p>
+    <p class="hero-sub">The sections below cover historical routing records only.</p>
     <p class="hero-sub">{meta.get("total_records",0)} total turns · {meta.get("reviewed_records",0)} routing-reviewed · {meta.get("response_reviewed_records",0)} response-reviewed · generated {generated_at}</p>
   </div>
   <div style="display:flex;align-items:center;gap:14px">
@@ -3107,7 +2266,6 @@ def home(request: Request):
         "json_block": "{}",
         "intervening": False,
         "ec_bypass": SESSION.bypass_ec,
-        "fc_settings": _false_coherence_ui_settings(),
     }, headers=NO_CACHE_HEADERS)
 
 @app.post("/send", response_class=HTMLResponse)
@@ -3121,7 +2279,6 @@ async def send(request: Request, user_input: str = Form(...)):
             "json_block": json.dumps(console_view, ensure_ascii=False, indent=2, default=str),
             "intervening": pretty.get("intervening", False),
             "ec_bypass": SESSION.bypass_ec,
-            "fc_settings": _false_coherence_ui_settings(),
         }, headers=NO_CACHE_HEADERS)
     except asyncio.CancelledError:
         return templates.TemplateResponse("index.html", {
@@ -3130,7 +2287,6 @@ async def send(request: Request, user_input: str = Form(...)):
             "json_block": json.dumps({"status": "cancelled"}, ensure_ascii=False, indent=2, default=str),
             "intervening": False,
             "ec_bypass": SESSION.bypass_ec,
-            "fc_settings": _false_coherence_ui_settings(),
         }, headers=NO_CACHE_HEADERS)
     except Exception as e:
         tb = traceback.format_exc()
@@ -3140,7 +2296,6 @@ async def send(request: Request, user_input: str = Form(...)):
             "json_block": json.dumps({"error": str(e), "traceback": tb}, ensure_ascii=False, indent=2, default=str),
             "intervening": False,
             "ec_bypass": SESSION.bypass_ec,
-            "fc_settings": _false_coherence_ui_settings(),
         }, headers=NO_CACHE_HEADERS)
 
 @app.post("/stop")
@@ -3158,10 +2313,9 @@ async def mode_toggle(bypass: str = Form(...)):
         SESSION.prev_emb_user = None
         SESSION.prev_user_embeds = deque(maxlen=SEMANTIC_HISTORY_MAX)
         SESSION.prev_original_reply_embeds = deque(maxlen=SEMANTIC_HISTORY_MAX)
+        SESSION.prev_final_reply_embeds = deque(maxlen=2)
         SESSION.prev_original_reply_sentence_embeds = deque(maxlen=SEMANTIC_HISTORY_MAX)
-        SESSION.prev_reply_interventions = deque(maxlen=SEMANTIC_HISTORY_MAX)
         SESSION.history = []
-        SESSION.recent_interventions = []
     SESSION.bypass_ec = next_bypass
     return JSONResponse({"ok": True, "bypass_ec": SESSION.bypass_ec}, headers=NO_CACHE_HEADERS)
 

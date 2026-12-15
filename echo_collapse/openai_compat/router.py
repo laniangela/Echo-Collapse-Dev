@@ -6,7 +6,6 @@ import json
 import os
 import time
 import uuid
-from collections import OrderedDict
 from typing import Any, Callable, List, Optional
 
 from fastapi import APIRouter, Header, HTTPException, Request
@@ -16,12 +15,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from echo_collapse.gateway_trace import log_gateway_trace
 from echo_collapse.metrics import compute_signals
-from echo_collapse.resolve_policy import (
-    update_narrow_answer_preference,
-    update_resolve_dissatisfaction_pressure,
-)
-from echo_collapse.friction_policy import update_concession_warrant_pressure
-from echo_collapse.semantic_compliance_signals import concession_warrant_score
 from echo_collapse.utils import content_text
 
 
@@ -74,10 +67,6 @@ SSE_HEADERS = {
     "X-Accel-Buffering": "no",
 }
 
-_SESSION_CACHE_MAX = 128
-_gateway_sessions: "OrderedDict[str, Any]" = OrderedDict()
-_TURN_CACHE_TTL_S = 90.0
-_turn_result_cache: "OrderedDict[str, dict[str, Any]]" = OrderedDict()
 _turn_inflight_tasks: dict[str, asyncio.Task] = {}
 
 
@@ -185,62 +174,6 @@ def _conversation_key(http_request: Request, payload: ChatCompletionsRequest) ->
     return f"fp:{_conversation_fingerprint(payload.messages)}"
 
 
-def _session_for_key(session_factory: Callable[[], Any], key: str):
-    existing = _gateway_sessions.get(key)
-    if existing is not None:
-        _gateway_sessions.move_to_end(key)
-        return existing, False
-    session = session_factory()
-    _gateway_sessions[key] = session
-    _gateway_sessions.move_to_end(key)
-    while len(_gateway_sessions) > _SESSION_CACHE_MAX:
-        _gateway_sessions.popitem(last=False)
-    return session, True
-
-
-def _tool_schema_fingerprint(tools: Optional[list[dict[str, Any]]]) -> str:
-    normalized = json.dumps(tools or [], ensure_ascii=False, sort_keys=True)
-    return hashlib.sha1(normalized.encode("utf-8")).hexdigest()[:12]
-
-
-def _turn_key(request: ChatCompletionsRequest, conversation_key: str) -> str:
-    latest_user = ""
-    previous_assistant = ""
-    for msg in reversed(request.messages):
-        role = str(msg.role or "").strip().lower()
-        text = content_text(msg.content).strip()
-        if role == "user" and not latest_user and text:
-            latest_user = text
-        elif role == "assistant" and not previous_assistant and text:
-            previous_assistant = text
-        if latest_user and previous_assistant:
-            break
-    payload = json.dumps(
-        {
-            "conversation_key": conversation_key,
-            "model": request.model or "ec-default",
-            "stream": bool(request.stream),
-            "latest_user": latest_user,
-            "previous_assistant": previous_assistant,
-            "tool_schema": _tool_schema_fingerprint(request.tools),
-            "message_count": len(request.messages),
-        },
-        ensure_ascii=False,
-        sort_keys=True,
-    )
-    return hashlib.sha1(payload.encode("utf-8")).hexdigest()
-
-
-def _prune_turn_result_cache(now: float) -> None:
-    stale_keys = [
-        key
-        for key, record in _turn_result_cache.items()
-        if now - float(record.get("stored_at", 0.0)) > _TURN_CACHE_TTL_S
-    ]
-    for key in stale_keys:
-        _turn_result_cache.pop(key, None)
-
-
 async def _deduped_ec_completion(
     session_factory: Callable[[], Any],
     request: ChatCompletionsRequest,
@@ -249,24 +182,10 @@ async def _deduped_ec_completion(
     conversation_key: str,
     analysis_timeout_s: float | None = None,
 ) -> dict[str, Any]:
-    turn_key = _turn_key(request, conversation_key)
-    now = time.monotonic()
-    _prune_turn_result_cache(now)
-
-    cached = _turn_result_cache.get(turn_key)
-    if cached is not None:
-        log_gateway_trace(
-            trace_id,
-            "duplicate_turn_reused",
-            dedupe="cached_result",
-            conversation_key=conversation_key,
-            turn_key=turn_key,
-        )
-        reused = dict(cached["result"])
-        reused["trace_id"] = trace_id
-        reused["dedupe_reused"] = True
-        return reused
-
+    # Only identical, concurrently running requests can share work.
+    turn_key = hashlib.sha256(
+        json.dumps([conversation_key, request.model_dump(), analysis_timeout_s], sort_keys=True).encode()
+    ).hexdigest()
     inflight = _turn_inflight_tasks.get(turn_key)
     if inflight is not None:
         log_gateway_trace(
@@ -294,15 +213,7 @@ async def _deduped_ec_completion(
     task = asyncio.create_task(_compute())
     _turn_inflight_tasks[turn_key] = task
     try:
-        result = await asyncio.shield(task)
-        _turn_result_cache[turn_key] = {
-            "stored_at": time.monotonic(),
-            "result": dict(result),
-        }
-        _turn_result_cache.move_to_end(turn_key)
-        while len(_turn_result_cache) > _SESSION_CACHE_MAX:
-            _turn_result_cache.popitem(last=False)
-        return result
+        return await asyncio.shield(task)
     finally:
         current = _turn_inflight_tasks.get(turn_key)
         if current is task:
@@ -328,50 +239,6 @@ def _seed_session_from_messages(session: Any, messages: List[ChatMessage]) -> No
         role = msg["role"]
         text = msg["content"]
         if role == "user":
-            if (
-                hasattr(session, "semantic_user_signals")
-                and session.semantic_user_signals is not None
-                and hasattr(session, "narrow_answer_preference")
-            ):
-                emb_user_for_shape = session.model.embed([text])[0]
-                scope_score = session.semantic_user_signals.scope_correction_score(emb_user_for_shape)
-                dissatisfaction_score = (
-                    session.semantic_user_signals.dissatisfaction_score(emb_user_for_shape)
-                    if hasattr(session.semantic_user_signals, "dissatisfaction_score")
-                    else 0.0
-                )
-                session.narrow_answer_preference = update_narrow_answer_preference(
-                    float(getattr(session, "narrow_answer_preference", 0.0) or 0.0),
-                    scope_score,
-                    config=((getattr(session, "thresholds", {}) or {}).get("runtime_policy", {}) or {}).get("resolve"),
-                )
-                if hasattr(session, "resolve_dissatisfaction_pressure"):
-                    session.resolve_dissatisfaction_pressure = update_resolve_dissatisfaction_pressure(
-                        float(getattr(session, "resolve_dissatisfaction_pressure", 0.0) or 0.0),
-                        dissatisfaction_score,
-                        config=((getattr(session, "thresholds", {}) or {}).get("runtime_policy", {}) or {}).get("resolve"),
-                    )
-                if hasattr(session, "concession_warrant_pressure"):
-                    compliance = (
-                        session.semantic_compliance_signals.score(
-                            emb_user_for_shape,
-                            None,
-                            user_text=text,
-                        )
-                        if hasattr(session, "semantic_compliance_signals")
-                        and session.semantic_compliance_signals is not None
-                        else {}
-                    )
-                    warrant = float(
-                        compliance.get("concession_warrant_signal")
-                        if compliance.get("concession_warrant_signal") is not None
-                        else concession_warrant_score(text)
-                    )
-                    session.concession_warrant_pressure = update_concession_warrant_pressure(
-                        float(getattr(session, "concession_warrant_pressure", 0.0) or 0.0),
-                        warrant,
-                        config=((getattr(session, "thresholds", {}) or {}).get("runtime_policy", {}) or {}).get("friction"),
-                    )
             pending_user = text
             session.memory.add("user", text)
             continue
@@ -401,21 +268,17 @@ def _seed_session_from_messages(session: Any, messages: List[ChatMessage]) -> No
                     session.prev_user_embeds[-3] if len(session.prev_user_embeds) >= 3 else None,
                 ],
                 prev_reply_embeds=session._recent_reply_embeds_for_recurrence(),
+                prev_final_reply_embeds=list(reversed(session.prev_final_reply_embeds)),
                 prev_user_text=(session.history[-1]["user"] if session.history else None),
                 anchors_distance=anchor_distance,
                 task_misalignment_feedback_score=task_misalignment_feedback_score,
-                concession_warrant_pressure=float(
-                    getattr(session, "concession_warrant_pressure", 0.0) or 0.0
-                ),
             )
             session.history.append({"user": pending_user, "reply": text, "signals": signals})
             session.prev_emb_reply = emb_reply
             session.prev_emb_user = emb_user
             session.prev_user_embeds.append(emb_user)
             session.prev_original_reply_embeds.append(emb_reply)
-            session.prev_reply_interventions.append("NONE")
-            session.recent_interventions.append("NONE")
-            session.recent_interventions = session.recent_interventions[-50:]
+            session.prev_final_reply_embeds.append(emb_reply)
             pending_user = None
 
 
@@ -443,9 +306,8 @@ async def _run_ec_completion(
         raise HTTPException(status_code=400, detail="last user message is required")
     source = _classify_gateway_source(system_text, latest_user)
 
-    session, is_new_session = _session_for_key(session_factory, conversation_key)
-    if is_new_session:
-        _seed_session_from_messages(session, request.messages)
+    session = session_factory()
+    _seed_session_from_messages(session, request.messages)
 
     final_reply, payload = await session.one_turn(
         latest_user,

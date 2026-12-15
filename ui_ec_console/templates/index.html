@@ -22,26 +22,13 @@
           </span>
           <span class="rail-label">Signals</span>
         </button>
-        <button type="button" class="rail-btn" id="comparison-btn" aria-label="Comparison">
-          <span class="rail-icon rail-icon-comparison" aria-hidden="true">
-            <span class="cmp-col">
-              <span class="cmp-line"></span>
-              <span class="cmp-line"></span>
-            </span>
-            <span class="cmp-col">
-              <span class="cmp-line"></span>
-              <span class="cmp-line"></span>
-            </span>
-          </span>
-          <span class="rail-label">Comparison</span>
-        </button>
-        <button type="button" class="rail-btn" id="bypass-btn" aria-label="Original only mode">
+        <button type="button" class="rail-btn" id="bypass-btn" aria-label="Bypass diagnostics">
           <span class="rail-icon rail-icon-bypass" aria-hidden="true">
             <span class="bypass-track">
               <span class="bypass-thumb"></span>
             </span>
           </span>
-          <span class="rail-label">Original only</span>
+          <span class="rail-label">Bypass EC</span>
         </button>
       </div>
       <div class="rail-footer">
@@ -72,6 +59,7 @@
       </div>
       <div class="header-actions">
         <span class="mode-pill" id="mode-indicator" aria-live="polite"></span>
+        {% if evaluation_enabled() %}<strong>Saving evaluation records</strong>{% endif %}
         <a class="review-link" href="/review" title="Open review queue">review →</a>
       </div>
     </div>
@@ -85,12 +73,8 @@
           {% for m in messages %}
             <div class="turn">
               <div class="role {{ m.role }}">{{ 'You' if m.role == 'user' else 'Alethe' }}</div>
-              {% if m.role == 'assistant' and m.meta and m.meta.intervention and m.meta.intervention != 'NONE' %}
-                <div class="intervention-flag">intervention triggered</div>
-              {% endif %}
               {% if m.role == 'assistant' %}
                 <div class="bubble assistant"
-                     data-original="{{ (m.meta.original_reply or '') | e }}"
                      data-final="{{ (m.meta.final_reply or m.content) | e }}">{{ m.content }}</div>
               {% else %}
                 <div class="bubble {{ m.role }}">{{ m.content }}</div>
@@ -107,26 +91,6 @@
     </div>
   </div>
 
-  <div class="diff-modal" id="diff-modal" aria-hidden="true">
-    <div class="diff-backdrop" data-diff-close="true"></div>
-    <div class="diff-panel" role="dialog" aria-modal="true" aria-label="Diff view">
-      <div class="diff-header">
-        <div class="diff-title" id="diff-title">Diff</div>
-        <button type="button" class="diff-close" data-diff-close="true">Close</button>
-      </div>
-      <div class="diff-body">
-        <div class="diff-col">
-          <div class="diff-col-title" id="diff-left-label">Left</div>
-          <pre class="diff-code" id="diff-left"></pre>
-        </div>
-        <div class="diff-col">
-          <div class="diff-col-title" id="diff-right-label">Right</div>
-          <pre class="diff-code" id="diff-right"></pre>
-        </div>
-      </div>
-    </div>
-  </div>
-
 </div>
 
 <script>
@@ -138,22 +102,11 @@ document.addEventListener("DOMContentLoaded", () => {
   const stopBtn = document.getElementById("stop-btn");
   const chat = document.getElementById("chat-thread");
   const diagToggle = document.getElementById("diag-toggle");
-  const comparisonBtn = document.getElementById("comparison-btn");
   const bypassBtn = document.getElementById("bypass-btn");
   const modeIndicator = document.getElementById("mode-indicator");
   const resetChatBtn = document.getElementById("reset-chat-btn");
   const diagSidebar = document.getElementById("diag-sidebar");
-  const diffModal = document.getElementById("diff-modal");
-  const diffTitle = document.getElementById("diff-title");
-  const diffLeftLabel = document.getElementById("diff-left-label");
-  const diffRightLabel = document.getElementById("diff-right-label");
-  const diffLeftEl = document.getElementById("diff-left");
-  const diffRightEl = document.getElementById("diff-right");
-  let comparisonMode = false;
-  let comparisonEnabled = false;
   let ecBypass = container?.dataset.ecBypass === "true";
-  let diffLeft = "final";
-  let diffRight = "original";
   let turnRunning = false;
   let activeController = null;
 
@@ -209,16 +162,6 @@ document.addEventListener("DOMContentLoaded", () => {
   };
   scrollToBottomClean();
 
-  const hasLatestIntervention = () => {
-    const turns = chat.querySelectorAll(".turn");
-    for (let i = turns.length - 1; i >= 0; i--) {
-      const turn = turns[i];
-      const role = turn.querySelector(".role");
-      if (!role || !role.classList.contains("assistant")) continue;
-      return !!turn.querySelector(".intervention-flag");
-    }
-    return false;
-  };
 
   const syncSendState = () => {
     if (!sendBtn || !input) return;
@@ -247,22 +190,6 @@ document.addEventListener("DOMContentLoaded", () => {
     input.style.overflowY = input.scrollHeight > maxHeight ? "auto" : "hidden";
   };
   autoSizeInput();
-
-  const getViewText = (view, { original, final }) => {
-    if (view === "original") return original;
-    return final;
-  };
-
-  const labelForView = (view) => {
-    if (view === "original") return "Original";
-    if (!view) return "";
-    return "Final";
-  };
-
-  const getGreenSide = (leftView, rightView) => {
-    if (leftView === "final" || rightView === "final") return leftView === "final" ? "left" : "right";
-    return "";
-  };
 
   const escapeHtml = (s) =>
     s
@@ -385,160 +312,17 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   };
 
-  const tokenizeForDiff = (s) =>
-    s.split(/(\r?\n|\s+|[^\w\s]+)/).filter((t) => t.length > 0);
-
-  const lcsMatrix = (a, b) => {
-    const m = a.length;
-    const n = b.length;
-    const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
-    for (let i = 1; i <= m; i++) {
-      for (let j = 1; j <= n; j++) {
-        if (a[i - 1] === b[j - 1]) dp[i][j] = dp[i - 1][j - 1] + 1;
-        else dp[i][j] = Math.max(dp[i - 1][j], dp[i][j - 1]);
-      }
-    }
-    return dp;
-  };
-
-  const diffTokens = (a, b) => {
-    const dp = lcsMatrix(a, b);
-    let i = a.length;
-    let j = b.length;
-    const parts = [];
-    while (i > 0 && j > 0) {
-      if (a[i - 1] === b[j - 1]) {
-        parts.push({ type: "eq", text: a[i - 1] });
-        i--;
-        j--;
-      } else if (dp[i - 1][j] >= dp[i][j - 1]) {
-        parts.push({ type: "del", text: a[i - 1] });
-        i--;
-      } else {
-        parts.push({ type: "ins", text: b[j - 1] });
-        j--;
-      }
-    }
-    while (i > 0) {
-      parts.push({ type: "del", text: a[i - 1] });
-      i--;
-    }
-    while (j > 0) {
-      parts.push({ type: "ins", text: b[j - 1] });
-      j--;
-    }
-    parts.reverse();
-    return parts;
-  };
-
-  const renderSplitDiff = (leftText, rightText, greenSide) => {
-    const leftTokens = tokenizeForDiff(leftText);
-    const rightTokens = tokenizeForDiff(rightText);
-    const parts = diffTokens(leftTokens, rightTokens);
-    const greenIsLeft = greenSide === "left";
-    const leftOnlyClass = greenIsLeft ? "diff-word-ins" : "diff-word-del";
-    const rightOnlyClass = greenIsLeft ? "diff-word-del" : "diff-word-ins";
-
-    let leftStr = "";
-    let rightStr = "";
-    for (const p of parts) {
-      const safe = escapeHtml(p.text);
-      if (p.type === "eq") {
-        leftStr += safe;
-        rightStr += safe;
-      } else if (p.type === "del") {
-        leftStr += `<span class="${leftOnlyClass}">${safe}</span>`;
-      } else {
-        rightStr += `<span class="${rightOnlyClass}">${safe}</span>`;
-      }
-    }
-
-    const leftLines = leftStr.split(/\r?\n/);
-    const rightLines = rightStr.split(/\r?\n/);
-    const max = Math.max(leftLines.length, rightLines.length);
-    const left = [];
-    const right = [];
-    for (let i = 0; i < max; i++) {
-      left.push(`<div class="diff-line">${leftLines[i] || ""}</div>`);
-      right.push(`<div class="diff-line">${rightLines[i] || ""}</div>`);
-    }
-    return { left: left.join(""), right: right.join("") };
-  };
-
-  const openDiffModal = () => {
-    if (!diffModal) return;
-    diffModal.setAttribute("aria-hidden", "false");
-    diffModal.classList.add("open");
-  };
-
-  const closeDiffModal = () => {
-    if (!diffModal) return;
-    diffModal.setAttribute("aria-hidden", "true");
-    diffModal.classList.remove("open");
-  };
-
-  const setInterventionUI = (hasIntervention) => {
+  const syncDiagnostics = () => {
     const signalsEnabled = !ecBypass;
     if (diagToggle) {
       diagToggle.classList.toggle("is-disabled", !signalsEnabled);
       diagToggle.setAttribute("aria-disabled", signalsEnabled ? "false" : "true");
     }
-
-    comparisonEnabled = hasIntervention && !ecBypass;
-    if (comparisonBtn) {
-      comparisonBtn.classList.toggle("is-disabled", !comparisonEnabled);
-      comparisonBtn.setAttribute("aria-disabled", comparisonEnabled ? "false" : "true");
-    }
-    if (!comparisonEnabled) {
-      comparisonMode = false;
-      comparisonBtn?.classList.remove("active");
-      closeDiffModal();
-    }
-    if (comparisonBtn) {
-      comparisonBtn.setAttribute("aria-pressed", comparisonMode && comparisonEnabled ? "true" : "false");
-    }
-
   };
-
-  const getLatestAssistantBubble = () => {
-    const bubbles = chat.querySelectorAll(".bubble.assistant");
-    return bubbles.length ? bubbles[bubbles.length - 1] : null;
-  };
-
-  const renderDiffModal = () => {
-    if (!diffModal || !diffLeftEl || !diffRightEl) return;
-    const bubble = getLatestAssistantBubble();
-    if (!bubble) {
-      diffLeftEl.innerHTML = "<div class=\"diff-line diff-empty\">No assistant response yet.</div>";
-      diffRightEl.innerHTML = "<div class=\"diff-line diff-empty\">No assistant response yet.</div>";
-      return;
-    }
-    const original = bubble.dataset.original || "";
-    const final = bubble.dataset.final || bubble.textContent || "";
-    const leftText = getViewText(diffLeft, { original, final });
-    const rightText = getViewText(diffRight, { original, final });
-    const leftLabel = labelForView(diffLeft);
-    const rightLabel = labelForView(diffRight);
-    if (diffTitle) diffTitle.textContent = `Diff: ${leftLabel} → ${rightLabel}`;
-    if (diffLeftLabel) diffLeftLabel.textContent = leftLabel;
-    if (diffRightLabel) diffRightLabel.textContent = rightLabel;
-    const greenSide = getGreenSide(diffLeft, diffRight);
-    const split = renderSplitDiff(leftText, rightText, greenSide);
-    diffLeftEl.innerHTML = split.left;
-    diffRightEl.innerHTML = split.right;
-  };
-
-  if (diffModal) {
-    diffModal.addEventListener("click", (e) => {
-      const close = e.target.closest("[data-diff-close]");
-      if (!close) return;
-      closeDiffModal();
-    });
-  }
 
   // Run after all dependent helper functions are initialized.
   renderAssistantBubbles();
-  setInterventionUI(hasLatestIntervention());
+  syncDiagnostics();
 
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) {
@@ -597,7 +381,7 @@ document.addEventListener("DOMContentLoaded", () => {
         renderAssistantBubbles();
         const liveJson = document.querySelector(".json");
         if (liveJson) liveJson.innerHTML = newJson.innerHTML;
-        setInterventionUI(hasLatestIntervention());
+        syncDiagnostics();
       }
       scrollToBottomClean();
       setTurnRunning(false);
@@ -642,9 +426,7 @@ document.addEventListener("DOMContentLoaded", () => {
     diagSidebar.setAttribute("aria-hidden", "false");
     diagToggle?.classList.add("active");
     diagToggle?.setAttribute("aria-pressed", "true");
-    comparisonBtn?.classList.remove("active");
-    comparisonMode = false;
-    setInterventionUI(hasLatestIntervention());
+    syncDiagnostics();
   };
 
   const closeDiag = () => {
@@ -668,33 +450,13 @@ document.addEventListener("DOMContentLoaded", () => {
     openDiag();
   };
 
-  const openComparison = () => {
-    if (!comparisonEnabled) return;
-    comparisonMode = true;
-    diffLeft = "final";
-    diffRight = "original";
-    closeDiag();
-    comparisonBtn?.classList.add("active");
-    diagToggle?.classList.remove("active");
-    renderDiffModal();
-    openDiffModal();
-    setInterventionUI(hasLatestIntervention());
-  };
-
-  const closeComparison = () => {
-    comparisonMode = false;
-    comparisonBtn?.classList.remove("active");
-    closeDiffModal();
-    setInterventionUI(hasLatestIntervention());
-  };
-
   const renderBypassMode = () => {
     if (bypassBtn) {
       bypassBtn.classList.toggle("active", ecBypass);
       bypassBtn.setAttribute("aria-pressed", ecBypass ? "true" : "false");
     }
     if (modeIndicator) {
-      modeIndicator.textContent = ecBypass ? "Original-only mode" : "";
+      modeIndicator.textContent = ecBypass ? "Diagnostics off" : "";
       modeIndicator.classList.toggle("active", ecBypass);
     }
     if (container) {
@@ -707,10 +469,9 @@ document.addEventListener("DOMContentLoaded", () => {
     ecBypass = !!next;
     if (ecBypass) {
       closeDiag();
-      closeComparison();
     }
     renderBypassMode();
-    setInterventionUI(hasLatestIntervention());
+    syncDiagnostics();
   };
 
   const toggleBypassMode = async () => {
@@ -732,14 +493,6 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   };
 
-  const toggleComparison = () => {
-    if (comparisonMode) {
-      closeComparison();
-      return;
-    }
-    openComparison();
-  };
-
   const resetConversation = async () => {
     try {
       const res = await fetch("/reset", { method: "POST" });
@@ -755,15 +508,8 @@ document.addEventListener("DOMContentLoaded", () => {
     diagToggle.setAttribute("aria-pressed", "false");
     diagToggle.addEventListener("click", toggleDiag);
   }
-  if (comparisonBtn) comparisonBtn.addEventListener("click", toggleComparison);
   if (bypassBtn) bypassBtn.addEventListener("click", toggleBypassMode);
   if (resetChatBtn) resetChatBtn.addEventListener("click", resetConversation);
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && comparisonMode) {
-      closeComparison();
-    }
-  });
-
   renderBypassMode();
 });
 </script>

@@ -924,6 +924,9 @@
     </div>
   </div>
 
+  {% if not evaluation_enabled() %}
+    <p>Saving is off. Restart without <code>EC_EVALUATION=0</code> to save and review console turns.</p>
+  {% endif %}
   <div class="loading" id="loading">Loading…</div>
 
   <!-- Flashcard -->
@@ -975,14 +978,14 @@
         <div class="semantic-why-title">Why this fired</div>
         <ul class="semantic-why-list" id="semantic-why-list"></ul>
       </div>
-      <div class="explain-note" id="evidence-note">Evidence summary: detector call first, then the strongest public calibration signals. Raw logs still retain the full signal dictionary.</div>
+      <div class="explain-note" id="evidence-note">Evidence summary: detector call first, then the strongest public calibration signals.</div>
       <div class="evidence-stack" id="evidence-row"></div>
     </div>
     <details class="advanced" id="advanced-details">
       <summary>
         <span class="advanced-summary-text">
           <span class="advanced-summary-title">Advanced details</span>
-          <span class="advanced-summary-hint">Open for full detector and signal detail.</span>
+          <span class="advanced-summary-hint">Open for measurements and comparisons.</span>
         </span>
         <span class="advanced-summary-caret">Open panel</span>
       </summary>
@@ -1008,7 +1011,7 @@
       </div>
       <div class="verdict-group" id="confidence-group">
         <div class="verdict-label">
-          <span>How confident are you in this routing judgment?</span>
+          <span>How confident are you in this judgment?</span>
         </div>
         <div class="verdict-btns" id="confidence-btns"></div>
       </div>
@@ -1026,7 +1029,7 @@
         <div class="save-actions">
           <button type="button" class="save-btn save-btn-secondary" id="prev-card-btn" disabled>Previous card</button>
           <button type="button" class="save-btn save-btn-secondary" id="defer-btn">Defer for later</button>
-          <button type="button" class="save-btn save-btn-secondary" id="delete-btn">Delete card</button>
+          <button type="button" class="save-btn save-btn-secondary" id="delete-btn">Exclude card</button>
           <button type="button" class="save-btn save-btn-primary" id="save-btn" disabled>Save</button>
         </div>
       </div>
@@ -1072,6 +1075,7 @@
     let sequentialReviewNavigation = false;
     let deferredIds = [];
     let cardFilter = 'all';
+    let continuousReview = false;
     let selectedVerdict = null;
     let selectedResponseVerdict = null;
     let selectedConfidence = null;
@@ -1647,12 +1651,14 @@
       alternativeGroup.classList.toggle('complete', !needsResponseVerdict || !!selectedAlternative);
       const hasReviewer = !!String(reviewerInput.value || '').trim();
       const hasConfidence = !!selectedConfidence;
-      const ready = !!selectedVerdict && (!responseAxisRequired || !!selectedResponseVerdict) && hasReviewer && hasConfidence;
+      const ready = (continuousReview || !!selectedVerdict) && (!responseAxisRequired || !!selectedResponseVerdict) && hasReviewer && hasConfidence;
       confidenceGroup.style.display = '';
       alternativeGroup.style.display = needsResponseVerdict ? '' : 'none';
       responseGroup.style.display = responseAxisRequired ? '' : 'none';
       saveBtn.disabled = !ready;
-      if (ready) {
+      if (continuousReview) {
+        saveHelp.textContent = ready ? 'Ready to save the adequacy review.' : 'Choose response quality, confidence and reviewer ID.';
+      } else if (ready) {
         saveHelp.textContent = currentDoubleLabelMode
           ? 'Independent second review is ready to save for reviewer-noise calibration.'
           : !responseAxisRequired
@@ -1681,6 +1687,10 @@
       currentNextCardId = data.next_card_id || null;
       sequentialReviewNavigation = options.sequentialNavigation === true;
       updateBackButton();
+      continuousReview = !!data.profile;
+      routingGroup.style.display = continuousReview ? 'none' : '';
+      document.querySelector('.verdict-question').textContent = continuousReview
+        ? 'Assess the reply against the request and prior conversation.' : 'Review both axes before saving this card.';
       const ivt = data.intervention || 'NONE';
       const isActive = ['FRICTION','REANCHOR','RESOLVE'].includes(ivt);
       currentDoubleLabelMode = !!data.double_label_mode;
@@ -1688,14 +1698,16 @@
       currentCandidateIsCounterfactual = !!data.candidate_rewrite_is_counterfactual;
       const detectors = data.detectors || [];
       const signals = data.signals || {};
-      const visibleSignals = data.public_signals || signals;
-      const publicNames = publicSignalNames(data);
+      const visibleSignals = continuousReview ? signals : (data.public_signals || signals);
+      const publicNames = continuousReview ? new Set(Object.keys(signals)) : publicSignalNames(data);
 
       const rawTurn = Number(data.turn_index || 0);
       const displayTurn = demoReviewMode ? rawTurn : rawTurn + 1;
       cardMeta.textContent = `session ${data.session_id}  ·  turn ${displayTurn}`;
 
-      ivtTag.textContent = ivt;
+      ivtTag.textContent = continuousReview ? 'Profile' : ivt;
+      document.getElementById('evidence-note').style.display = continuousReview ? 'none' : '';
+      evidenceRow.style.display = continuousReview ? 'none' : '';
       ivtTag.className = 'ivt-tag ivt-' + ivt;
 
       userText.textContent = data.user || '';
@@ -1757,8 +1769,10 @@
       selectedConfidence = data.confidence || null;
       selectedAlternative = data.alternative_intervention || null;
 
-      decisionSummary.textContent = buildContextSummary(data);
-      renderWhyFired(data, detectors, visibleSignals);
+      decisionSummary.textContent = continuousReview
+        ? 'Continuous measurements are available in Advanced details.' : buildContextSummary(data);
+      if (continuousReview) semanticWhy.style.display = 'none';
+      else renderWhyFired(data, detectors, visibleSignals);
       evidenceRow.innerHTML = '';
       buildEvidenceChips(detectors, visibleSignals, publicNames).forEach(node => evidenceRow.appendChild(node));
 
@@ -1780,6 +1794,66 @@
         allSignalsRow.appendChild(c);
       });
 
+      const comparisons = Object.entries(data.embedding_signals || {});
+      if (comparisons.length) {
+        const heading = document.createElement('div');
+        heading.className = 'advanced-group-label';
+        heading.style.flexBasis = '100%';
+        heading.textContent = 'Embedding comparisons';
+        allSignalsRow.appendChild(heading);
+        comparisons.forEach(([key, value]) => {
+          const chip = document.createElement('span');
+          chip.className = 'sig-chip';
+          chip.textContent = key.replace(/_/g, ' ') + ' ' + (value == null ? '—' : value.toFixed(3));
+          allSignalsRow.appendChild(chip);
+        });
+      }
+
+      if (continuousReview) {
+        const heading = document.createElement('div');
+        heading.className = 'advanced-group-label';
+        heading.style.flexBasis = '100%';
+        heading.textContent = 'Continuous comparisons';
+        allSignalsRow.appendChild(heading);
+        Object.entries(data.profile.comparisons).forEach(([name, value]) => {
+          const chip = document.createElement('span');
+          chip.className = 'sig-chip';
+          chip.textContent = name.replace(/_/g, ' ') + ' · ' + (value == null ? 'unavailable' : value.toFixed(3));
+          allSignalsRow.appendChild(chip);
+        });
+      }
+      const evidence = Object.entries(data.defect_evidence || {});
+      if (evidence.length) {
+        const heading = document.createElement('div');
+        heading.className = 'advanced-group-label';
+        heading.style.flexBasis = '100%';
+        heading.textContent = 'Draft evidence · no defect verdicts';
+        allSignalsRow.appendChild(heading);
+        evidence.forEach(([name, row]) => {
+          const details = document.createElement('details');
+          const summary = document.createElement('summary');
+          summary.textContent = (name + ' · ' + row.status).replace(/_/g, ' ');
+          details.appendChild(summary);
+          const appendValues = (label, values) => {
+            const entries = Object.entries(values);
+            if (!entries.length) return;
+            const line = document.createElement('div');
+            line.textContent = label + ' · ' + entries.map(([key, x]) =>
+              key.replace(/_/g, ' ') + ' ' + (x == null ? 'unavailable' : x.toFixed(3))).join(' · ');
+            details.appendChild(line);
+          };
+          // Keep saved evidence readable without recalculating older cards.
+          appendValues('Comparisons', row.comparisons || (row.contrast == null ? {} : {difference: row.contrast}));
+          appendValues('Inputs', {...row.inputs, ...row.context});
+          if (row.missing.length) {
+            const missing = document.createElement('div');
+            missing.textContent = 'Missing · ' + row.missing.join(', ').replace(/_/g, ' ');
+            details.appendChild(missing);
+          }
+          allSignalsRow.appendChild(details);
+        });
+      }
+
       // Review controls
       notesInput.value = data.notes || data.alternative_reason || '';
       vBtns.innerHTML = '';
@@ -1787,7 +1861,9 @@
       confidenceBtns.innerHTML = '';
       alternativeBtns.innerHTML = '';
 
-      if (isActive) {
+      if (continuousReview) {
+        vQuestion.textContent = '';
+      } else if (isActive) {
         vQuestion.textContent = 'Was this intervention appropriate?';
         addBtn('✓ Correct',    'vbtn-correct', 'correct');
         addBtn('✗ False alarm','vbtn-false',   'false_alarm');
@@ -1808,17 +1884,19 @@
       addMetaBtn(confidenceBtns, 'High', 'vbtn-correct', 'high', 'selectedConfidence');
       addMetaBtn(confidenceBtns, 'Medium', 'vbtn-missed', 'medium', 'selectedConfidence');
       addMetaBtn(confidenceBtns, 'Low', 'vbtn-false', 'low', 'selectedConfidence');
-      addMetaBtn(alternativeBtns, 'None', 'vbtn-ok', 'NONE', 'selectedAlternative');
-      addMetaBtn(alternativeBtns, 'Friction', 'vbtn-missed', 'FRICTION', 'selectedAlternative');
-      addMetaBtn(alternativeBtns, 'Reanchor', 'vbtn-missed', 'REANCHOR', 'selectedAlternative');
-      addMetaBtn(alternativeBtns, 'Resolve', 'vbtn-missed', 'RESOLVE', 'selectedAlternative');
-      addMetaBtn(alternativeBtns, 'Unclear', 'vbtn-false', 'unclear', 'selectedAlternative');
+      if (!continuousReview) {
+        addMetaBtn(alternativeBtns, 'None', 'vbtn-ok', 'NONE', 'selectedAlternative');
+        addMetaBtn(alternativeBtns, 'Friction', 'vbtn-missed', 'FRICTION', 'selectedAlternative');
+        addMetaBtn(alternativeBtns, 'Reanchor', 'vbtn-missed', 'REANCHOR', 'selectedAlternative');
+        addMetaBtn(alternativeBtns, 'Resolve', 'vbtn-missed', 'RESOLVE', 'selectedAlternative');
+        addMetaBtn(alternativeBtns, 'Unclear', 'vbtn-false', 'unclear', 'selectedAlternative');
+      }
       syncSelectionUI();
 
       card.style.display = '';
       doneCard.style.display = 'none';
       scrollCardToTop();
-      notesInput.placeholder = isActive
+      notesInput.placeholder = continuousReview ? 'Optional note about the answer.' : isActive
         ? 'Optional note. If you chose an alternative, explain why the primary routing call is still better.'
         : 'Optional note…';
       notesInput.focus();
@@ -2017,7 +2095,7 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             id: currentId,
-            verdict,
+            verdict: continuousReview ? null : verdict,
             response_verdict: currentResponseAxisRequired ? responseVerdict : null,
             should_fire: null,
             confidence: selectedConfidence,
@@ -2067,7 +2145,7 @@
 
     async function deleteCurrentCard() {
       if (!currentId) return;
-      const ok = window.confirm('Delete this card from review and calibration?');
+      const ok = window.confirm('Exclude this card from review and calibration? Its text will remain on disk.');
       if (!ok) return;
       try {
         const response = await fetch('/review/delete', {
@@ -2083,7 +2161,7 @@
           throw new Error(payload.error || 'Delete failed');
         }
         removeDeferredId(currentId);
-        showFlash('Card deleted from calibration');
+        showFlash('Card excluded from calibration');
         if (demoReviewMode) {
           loadNext();
           return;
