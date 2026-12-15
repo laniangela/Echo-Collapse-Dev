@@ -1,0 +1,145 @@
+import json
+from unittest.mock import DEFAULT, Mock
+
+import pytest
+
+from echo_collapse import ContinuousController, Exchange
+from echo_collapse.diagnostics import COMPARISONS
+from echo_collapse.model_client import get_model
+
+
+QUESTION = "Settings is open. Which menu comes next?"
+DRAFT = "Open the settings menu."
+REVISION = "Select the notification preferences."
+PRIOR = [Exchange("How should I begin?", DRAFT, draft=DRAFT)]
+GAP = "original_reply_similarity_prev1 - prompt_similarity_prev1"
+
+
+@pytest.fixture
+def model():
+    client = get_model()
+    client.embed = Mock(wraps=client.embed)
+    client.chat_json = Mock(return_value={"reply": REVISION})
+    return client
+
+
+def test_profile_only_does_not_generate_or_retain_history(model):
+    engine = ContinuousController(model)
+    first = engine.review(QUESTION, DRAFT, history=PRIOR)
+    assert first["reply"] == DRAFT and first["candidate"] is None
+    assert first["before"]["inputs"]["original_reply_similarity_prev1"] == pytest.approx(1)
+    assert first["before"]["comparisons"][GAP] is not None
+    assert engine.review(QUESTION, DRAFT)["before"]["comparisons"][GAP] is None
+    model.chat_json.assert_not_called()
+
+
+def test_one_general_instruction_and_fixed_history(model):
+    review = ContinuousController(model).review(QUESTION, DRAFT, history=PRIOR, reconsider=True)
+    assert review["candidate"] == REVISION and review["reply"] == DRAFT
+    assert review["decision"] == "pending_review"
+    model.chat_json.assert_called_once()
+    request = model.chat_json.call_args.kwargs
+    assert request["messages"][0]["content"] == PRIOR[0].prompt
+    assert request["messages"][1]["content"] == PRIOR[0].reply
+    assert request["messages"][2]["content"] == QUESTION
+    assert request["messages"][3]["content"] == DRAFT
+    payload = json.dumps(request)
+    assert GAP in payload
+    for name in ["frame_persistence", "partial_engagement", "excessive_coupling", "FRICTION", "RESOLVE", "REANCHOR", "agreement_with_user_score"]:
+        assert name not in payload
+    before, after = review["before"], review["after"]
+    assert before["inputs"]["prompt_similarity_prev1"] == after["inputs"]["prompt_similarity_prev1"]
+    assert review["changes"][GAP] == pytest.approx(after["comparisons"][GAP] - before["comparisons"][GAP])
+    assert review["changes"][GAP] < 0
+    assert model.embed.call_count == 2
+    assert QUESTION not in model.embed.call_args_list[1].args[0]
+
+
+@pytest.mark.parametrize("approval", [True, False, None])
+def test_only_explicit_approval_delivers_verified_candidate(model, approval):
+    assess = Mock(return_value=approval)
+    review = ContinuousController(model).review(QUESTION, DRAFT, reconsider=True, accept=assess)
+    assess.assert_called_once_with(DRAFT, REVISION)
+    assert review["reply"] == (REVISION if approval else DRAFT)
+
+
+def test_unknown_prior_draft_and_lost_region_are_unavailable(model):
+    history = [Exchange("Earlier prompt", "Delivered answer")]
+    draft = "One long sentence. Two long sentences. Three long sentences. Four long sentences. Five long sentences."
+    review = ContinuousController(model).review(QUESTION, draft, history=history, reconsider=True)
+    assert review["before"]["comparisons"][GAP] is None
+    assert review["before"]["inputs"]["prompt_prev1_final_reply_prev1_continuity"] is not None
+    key = "prompt_original_reply_opening_continuity - prompt_original_reply_ending_continuity"
+    assert review["before"]["comparisons"][key] is not None
+    assert review["after"]["comparisons"][key] is None
+    assert review["changes"][key] is None
+
+
+@pytest.mark.parametrize("candidate", [DRAFT, "   ", None])
+def test_no_revision_skips_remeasurement_and_review(model, candidate):
+    model.chat_json.return_value = {"reply": candidate}
+    review = ContinuousController(model).review(QUESTION, DRAFT, reconsider=True, accept=Mock(side_effect=AssertionError))
+    assert review["reply"] == DRAFT
+    assert model.embed.call_count == 1
+
+
+def test_verification_failure_preserves_draft(model):
+    model.embed.side_effect = [DEFAULT, RuntimeError("offline")]
+    review = ContinuousController(model).review(QUESTION, DRAFT, reconsider=True, accept=Mock(side_effect=AssertionError))
+    assert review["decision"] == "verification_failed"
+    assert review["reply"] == DRAFT and review["changes"] is None
+
+
+def test_failed_generation_does_not_replace_draft(model):
+    model.chat_json.side_effect = RuntimeError("offline")
+    review = ContinuousController(model).review(QUESTION, DRAFT, reconsider=True)
+    assert review["decision"] == "generation_failed"
+    assert review["reply"] == DRAFT
+    assert review["candidate"] is None
+
+
+def test_only_delivered_text_is_in_correction_conversation(model):
+    prior = Exchange("Prior question", "Delivered text", draft="Undelivered draft")
+    ContinuousController(model).review(QUESTION, DRAFT, history=[prior], system="Keep it short.", reconsider=True)
+    request = model.chat_json.call_args.kwargs
+    assert request["system"].startswith("Keep it short.")
+    assert "Delivered text" in str(request["messages"])
+    assert "Undelivered draft" not in str(request["messages"])
+
+
+def test_prototype_values_cannot_change_profile_or_instruction(model, monkeypatch):
+    from echo_collapse import continuous
+
+    original = continuous.compute_signals
+    engine = ContinuousController(model)
+    baseline = engine.review(QUESTION, DRAFT, reconsider=True)
+    first = model.chat_json.call_args
+
+    def changed(*args, **kwargs):
+        return original(*args, **kwargs) | dict(agreement_with_user_score=1, anchor_distance=1,
+                                               concession_warrant_pressure=1, intervention="REANCHOR")
+
+    monkeypatch.setattr(continuous, "compute_signals", changed)
+    assert engine.review(QUESTION, DRAFT, reconsider=True) == baseline
+    assert model.chat_json.call_args == first
+
+
+def test_continuous_comparisons_match_shared_formulas_on_first_turn(model):
+    from echo_collapse import ECController
+
+    prompt = "How do I mute notifications? How do I undo that?"
+    draft = ("Open the settings menu. Select the notifications tab. Choose the desired app. "
+             "Disable sound for alerts. Keep this page open. Enable sound to undo.")
+    default = ECController().controller(prompt, draft=draft)["profile"]
+    profile = ContinuousController(model).review(prompt, draft)["before"]
+    assert default == profile
+    assert len(profile["comparisons"]) == len(COMPARISONS)
+
+
+def test_two_lags_use_original_drafts_and_delivered_answers_separately(model):
+    history = [Exchange("First request", "First delivered answer", draft=DRAFT),
+               Exchange("Next request", REVISION, draft="Second draft")]
+    inputs = ContinuousController(model).review(QUESTION, DRAFT, history=history)["before"]["inputs"]
+    assert inputs["original_reply_similarity_prev2"] == pytest.approx(1)
+    assert inputs["original_reply_similarity_prev1"] < 1
+    assert inputs["final_reply_recurrence_between_prev1_prev2"] is not None
