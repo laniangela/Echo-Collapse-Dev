@@ -1,8 +1,9 @@
 # echo_collapse/annotation.py
 """
-Human feedback collection for EC intervention calibration.
+Human feedback for continuous profiles and historical intervention records.
 
-Each record in logs/annotations.jsonl:
+Continuous records include profile, signals, embedding_signals and response_verdict.
+The following fields also support historical records in logs/annotations.jsonl:
 {
   "id":           "<session_id>_<turn_index>",
   "review_card_id": "<stable review grouping id>",
@@ -93,6 +94,8 @@ def log_turn(
     review_priority: Optional[float] = None,
     reflexive_task_analysis: Optional[Dict[str, Any]] = None,
     path: pathlib.Path = DEFAULT_PATH,
+    profile: Optional[Dict[str, Any]] = None,
+    embedding_signals: Optional[Dict[str, Any]] = None,
 ) -> str:
     """Append a turn to the annotation log with verdicts unset. Returns the turn id."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -111,21 +114,10 @@ def log_turn(
         "user": user,
         "original_reply": original_reply,
         "final_reply": final_reply,
-        "intervention": intervention,
         "signal_schema_version": signal_schema_version,
         "analysis_status": analysis_status,
         "signals": signals,
-        "reflexive_task_analysis": reflexive_task_analysis,
-        "detectors": detectors,
-        "intervention_selected_before_gate": intervention_selected_before_gate,
-        "gate_outcome": gate_outcome,
-        "rewrite_attempted": rewrite_attempted,
-        "worth_attempting": worth_attempting,
-        "worthiness_reason_code": worthiness_reason_code,
-        "retained_original": retained_original,
-        "adequacy_reason_code": adequacy_reason_code,
-        "rewrite_reason_code": rewrite_reason_code,
-        "review_priority": review_priority,
+        "embedding_signals": embedding_signals or {},
         "verdict": None,
         "response_verdict": None,
         "should_fire": None,
@@ -134,6 +126,18 @@ def log_turn(
         "alternative_reason": "",
         "notes": "",
     }
+    if profile is not None:
+        record["profile"] = profile
+    else:
+        record.update(
+            intervention=intervention, detectors=detectors, review_priority=review_priority,
+            reflexive_task_analysis=reflexive_task_analysis,
+            intervention_selected_before_gate=intervention_selected_before_gate,
+            gate_outcome=gate_outcome, rewrite_attempted=rewrite_attempted,
+            worth_attempting=worth_attempting, worthiness_reason_code=worthiness_reason_code,
+            retained_original=retained_original, adequacy_reason_code=adequacy_reason_code,
+            rewrite_reason_code=rewrite_reason_code,
+        )
     with open(path, "a", encoding="utf-8") as f:
         f.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
     return turn_id

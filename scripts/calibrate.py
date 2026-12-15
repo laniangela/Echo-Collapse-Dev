@@ -1774,8 +1774,14 @@ def build_shadow_calibration(
     reviewer_noise_prior: float = DEFAULT_REVIEWER_NOISE,
     confidence_gate: float = DEFAULT_CONFIDENCE_GATE,
     max_downside_risk: float = DEFAULT_MAX_DOWNSIDE_RISK,
-    detector_scores_path: str = DEFAULT_DETECTOR_SCORES_LOG_PATH,
+    detector_scores_path: str | None = DEFAULT_DETECTOR_SCORES_LOG_PATH,
 ) -> Dict[str, Any]:
+    # Response-only cards must never count as routing decisions or misses.
+    continuous = Counter(
+        rec.get("response_verdict") or "pending"
+        for rec in records if rec.get("profile") and not rec.get("exclude_from_calibration")
+    )
+    records = [rec for rec in records if not rec.get("profile")]
     filtered_records, data_quality = _data_quality_screen(records)
     labeled = _extract_labeled(filtered_records)
     response_labeled = _extract_response_labeled(filtered_records)
@@ -1787,7 +1793,7 @@ def build_shadow_calibration(
     interventions_cfg = ((current_thresholds or {}).get("interventions") or {}).get("policies", {}) or {}
     det_counts = _collect_detector_counts(labeled, interventions_cfg=interventions_cfg)
     det_stats = _compute_detector_stats(det_counts, reviewer_noise=reviewer_noise)
-    detector_score_pools = _merge_score_pools(det_stats, _load_detector_score_pools(detector_scores_path))
+    detector_score_pools = _merge_score_pools(det_stats, _load_detector_score_pools(detector_scores_path) if detector_scores_path else {})
     det_out = _detector_recommendations(
         det_stats,
         current_thresholds=current_thresholds,
@@ -1828,6 +1834,7 @@ def build_shadow_calibration(
     all_recs.sort(key=lambda x: x.get("expected_value", x.get("severity", 0.0) * x.get("confidence", 0.0)), reverse=True)
 
     return {
+        "continuous": {key: continuous[key] for key in ("adequate", "inadequate", "pending")},
         "meta": {
             "total_records": len(records),
             "excluded_records": data_quality.get("total_flagged_records", 0),
