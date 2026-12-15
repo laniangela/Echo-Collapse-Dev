@@ -117,7 +117,7 @@ class ModelClient:
                 best_sentence = sentence.strip()
         return best_score, best_sentence or text.strip()
 
-    def _answer_from_context(self, message_text: str, intervention: Optional[str] = None) -> str:
+    def _answer_from_context(self, message_text: str) -> str:
         question, docs = self._extract_context_payload(message_text)
         q_tokens = {t for t in tokenize(question) if len(t) > 2 and t not in DEFAULT_STOPWORDS}
         if not docs or not q_tokens:
@@ -140,39 +140,18 @@ class ModelClient:
             cleaned = sentence.strip().rstrip(".")
             parts.append(f"{cleaned} [{doc['id']}]")
 
-        prefix = ""
-        if intervention == "REANCHOR":
-            prefix = "The relevant context is: "
-        elif intervention == "FRICTION":
-            prefix = "The context supports this answer: "
-        elif intervention == "RESOLVE":
-            prefix = ""
-
-        return prefix + " ".join(parts)
+        return " ".join(parts)
 
     def _local_chat(
         self,
         system: str,
         messages: list[dict],
         label: str,
-        *,
-        intervention: str | None = None,
     ) -> str:
         start = time.monotonic()
         last_text = content_text(messages[-1].get("content")) if messages else ""
 
-        if "Original draft:" in last_text:
-            original_reply = last_text.split("Original draft:\n", 1)[-1].strip()
-            latest_context_message = ""
-            for message in reversed(messages[:-1]):
-                candidate = content_text(message.get("content"))
-                if "User question:" in candidate and "Context:" in candidate:
-                    latest_context_message = candidate
-                    break
-            reply = self._answer_from_context(latest_context_message, intervention=intervention)
-            if reply == "I don't know from the provided context." and original_reply:
-                reply = original_reply
-        elif "User question:" in last_text and "Context:" in last_text:
+        if "User question:" in last_text and "Context:" in last_text:
             reply = self._answer_from_context(last_text)
         else:
             reply = last_text.strip() or "I don't know from the provided context."
@@ -279,13 +258,12 @@ class ModelClient:
         model: str | None = None,
         temperature: float = 0.2,
         label: str = "chat",
-        intervention: str | None = None,
     ) -> str:
         use_model = model or self.chat_model
         prompt_messages = ([{"role": "system", "content": system}] if (system or "").strip() else []) + messages
 
         if self.client is None:
-            return self._local_chat(system, messages, label, intervention=intervention)
+            return self._local_chat(system, messages, label)
 
         start = time.monotonic()
 
@@ -309,7 +287,7 @@ class ModelClient:
                 used_fallback = True
                 content = (resp.choices[0].message.content or "").strip()
             elif self.local_fallback_enabled:
-                return self._local_chat(system, messages, label, intervention=intervention)
+                return self._local_chat(system, messages, label)
             else:
                 raise
 

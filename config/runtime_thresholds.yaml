@@ -1,8 +1,4 @@
-# Echo Collapse — Detector Thresholds (single source of truth)
-# File: config/runtime_thresholds.yaml
-# Purpose: Centralize numeric thresholds and windows used by Phase‑Three Detectors
-# and Reflection Diagnostics so tuning happens in one place.
-
+# Historical calibration schema only. Live turns do not load these settings.
 version: 0.1.2
 updated: 2026-07-29
 
@@ -229,63 +225,3 @@ diagnostics:
   # Active: how detector scores combine into the internal overall score.
   # Legacy severity labels are no longer part of the calibrated/runtime surface.
   combine_strategy: "max"
-
-runtime_policy:
-  friction:
-    concession_warrant_pressure:
-      decay_per_turn: 0.14
-      fresh_threshold: 0.50
-      fresh_floor: 0.62
-      active_threshold: 0.45
-    rewrite:
-      independence_gain_min: 0.03
-      agreement_drop_min: 0.04
-      overcoupling_drop_min: 0.02
-    adequacy:
-      independence_min: 0.48
-      overmirroring_max: 0.12
-    worthiness:
-      warrant_min: 0.30
-      agreement_min: 0.45
-      low_independence_max: 0.42
-      strong_agreement_min: 0.55
-      overmirroring_min: 0.18
-    retry:
-      strong_overcoupling_min: 0.10
-      strong_agreement_min: 0.55
-      weak_independence_max: 0.40
-      close_independence_gain_min: 0.0
-      close_agreement_drop_min: 0.02
-      close_overcoupling_drop_min: 0.01
-
-  reanchor:
-    rewrite:
-      anchor_gain_min: 0.03
-      sentence_alignment_gain_min: 0.03
-      prior_frame_persistence_drop_min: 0.05
-    adequacy:
-      anchor_distance_max: 0.86
-      topic_retention_min: 0.24
-      turn_resolution_min: 0.45
-      scope_correction_max: 0.45
-    retry:
-      strong_anchor_distance_min: 0.90
-      weak_turn_resolution_max: 0.40
-
-  resolve:
-    rewrite:
-      resolution_gain_min: 0.05
-      movement_cross_accept_min: 0.37
-      movement_cross_resolution_regression_max: 0.015
-    narrow_answer_preference:
-      decay_per_turn: 0.18
-      strong_scope_threshold: 0.45
-      strong_preference_floor: 0.85
-      medium_scope_threshold: 0.30
-      medium_preference_floor: 0.55
-      active_threshold: 0.45
-    dissatisfaction_pressure:
-      decay_per_turn: 0.14
-      semantic_threshold: 0.56
-      semantic_floor: 0.62
-      active_threshold: 0.45

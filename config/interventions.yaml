@@ -1,3 +1,4 @@
+# Historical calibration only. No live turn selects these policies.
 # Echo Collapse — Interventions (policies)
 # File: config/interventions.yaml
 version: 0.1.0
