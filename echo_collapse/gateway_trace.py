@@ -6,6 +6,8 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 
+from .logging_controls import evaluation_enabled
+
 TRACE_LOG_PATH = pathlib.Path("logs/gateway_trace.jsonl")
 
 
@@ -16,7 +18,7 @@ def log_gateway_trace(
     path: pathlib.Path = TRACE_LOG_PATH,
     **fields: Any,
 ) -> None:
-    if not trace_id:
+    if not trace_id or not evaluation_enabled("gateway"):
         return
     path.parent.mkdir(parents=True, exist_ok=True)
     record = {

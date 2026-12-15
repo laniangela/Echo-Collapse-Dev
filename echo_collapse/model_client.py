@@ -63,13 +63,8 @@ class ModelClient:
         self.backoff_base_s = float_env("EC_BACKOFF_BASE_S", 0.2)
         self.backoff_jitter_s = float_env("EC_BACKOFF_JITTER_S", 0.15)
         self.local_fallback_enabled = flag_env("EC_LOCAL_FALLBACK", True)
-        # Exact-text embedding cache only.
-        # Why this is low risk:
-        # - embeddings are reused only when the input string is exactly identical
-        # - no fuzzy matching, no approximate reuse, no behavior change
-        # Rollback:
-        # - remove this cache and the lookup/store logic in embed()
-        self.embedding_cache_max_entries = int_env("EC_EMBED_CACHE_MAX_ENTRIES", 4096)
+        # Cross-turn embedding reuse is disabled by default. Never retain text keys.
+        self.embedding_cache_max_entries = max(0, int_env("EC_EMBED_CACHE_MAX_ENTRIES", 0))
         self._embedding_cache: OrderedDict[str, list[float]] = OrderedDict()
         self.last_call_meta: dict = {}
 
@@ -198,12 +193,13 @@ class ModelClient:
         cached_vectors: list[list[float] | None] = []
         missing_texts: list[str] = []
         for text in normalized_texts:
-            cached = self._embedding_cache.get(text)
+            key = hashlib.sha256(text.encode()).hexdigest() if self.embedding_cache_max_entries else None
+            cached = self._embedding_cache.get(key) if key else None
             if cached is None:
                 cached_vectors.append(None)
                 missing_texts.append(text)
             else:
-                self._embedding_cache.move_to_end(text)
+                self._embedding_cache.move_to_end(key)
                 cached_vectors.append(list(cached))
 
         if not missing_texts:
@@ -257,9 +253,13 @@ class ModelClient:
                 "latency_ms": elapsed_ms,
             }
 
+        if not self.embedding_cache_max_entries:
+            return vectors
+
         for text, vector in zip(missing_texts, vectors):
-            self._embedding_cache[text] = list(vector)
-            self._embedding_cache.move_to_end(text)
+            key = hashlib.sha256(text.encode()).hexdigest()
+            self._embedding_cache[key] = list(vector)
+            self._embedding_cache.move_to_end(key)
             while len(self._embedding_cache) > self.embedding_cache_max_entries:
                 self._embedding_cache.popitem(last=False)
 

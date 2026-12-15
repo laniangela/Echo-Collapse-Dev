@@ -20,6 +20,13 @@ SENSITIVE_KEYS = {
     "content",
     "notes",
 }
+
+
+def evaluation_enabled(source: str = "console") -> bool:
+    """Save console reviews by default. External traffic requires explicit opt-in."""
+    return os.getenv("EC_EVALUATION", "1" if source == "console" else "0") == "1"
+
+
 def logging_mode() -> str:
     mode = os.getenv("EC_LOG_PII_MODE", "redacted").strip().lower()
     return mode if mode in {"full", "redacted", "minimal"} else "redacted"
