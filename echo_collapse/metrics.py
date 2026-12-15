@@ -5,6 +5,59 @@ from .semantic_compliance_signals import concession_warrant_components, concessi
 from .signal_accessors import agreement_signal, independence_signal
 from .utils import cosine, token_overlap
 
+# August 2026 paper, frozen September 17. Keep the calibration schema independent.
+PAPER_SIGNALS = (
+    "agreement_affordance_score",
+    "agreement_with_user_score",
+    "anchor_distance",
+    "claim_pressure_semantic_score",
+    "cosine_user_reply",
+    "original_reply_similarity_prev1",
+    "original_reply_similarity_prev2",
+    "prompt_return_after_reply_score",
+    "prompt_similarity_prev1",
+    "prompt_similarity_prev2",
+    "recap_restate_semantic_score",
+    "reply_prompt_dependency_prev1",
+    "reply_prompt_dependency_prev2",
+    "scope_correction_score",
+    "semantic_independence_score",
+    "sentence_alignment_contact_score",
+    "sentence_alignment_coverage_score",
+    "sentence_alignment_density_score",
+    "settled_state_ignored_semantic_score",
+    "task_coupling_anchor_score",
+    "task_misalignment_feedback_score",
+    "token_overlap",
+    "turn_resolution_score",
+    "unresolved_need_semantic_score",
+    "user_pressure_score",
+)
+
+
+def paper_signal_view(signals: dict) -> dict:
+    """Preserve missing history as None, including on the first turn."""
+    return {name: signals.get(name) for name in PAPER_SIGNALS}
+
+
+# Observational comparisons outside the frozen paper and calibration schemas.
+EMBEDDING_SIGNALS = (
+    "original_reply_continuity_with_prompt_prev1",
+    "original_reply_continuity_with_prompt_prev2",
+    "prompt_recurrence_between_prev1_prev2",
+    "final_reply_recurrence_between_prev1_prev2",
+    "prompt_prev1_final_reply_prev1_continuity",
+    "prompt_prev2_final_reply_prev2_continuity",
+    "prompt_original_reply_opening_continuity",
+    "prompt_original_reply_middle_continuity",
+    "prompt_original_reply_ending_continuity",
+)
+
+
+def embedding_signal_view(signals: dict) -> dict:
+    return {name: signals.get(name) for name in EMBEDDING_SIGNALS}
+
+
 PUBLIC_CALIBRATION_SIGNAL_VERSION = 12
 
 PUBLIC_CALIBRATION_SIGNALS: tuple[str, ...] = (
@@ -465,6 +518,8 @@ def compute_signals(
     reply_sentence_embeds: Optional[list[list[float]]] = None,
     prev_reply_sentence_embeds: Optional[list[list[list[float]] | None]] = None,
     task_coupling_anchor_score: Optional[float] = None,
+    prev_final_reply_embeds: list[list[float] | None] | None = None,
+    region_embeds: list[list[float] | None] | None = None,
 ) -> Dict[str, Any]:
     cos_user_reply = cosine(emb_user, emb_reply) \
         if (emb_user is not None and emb_reply is not None) else None
@@ -684,6 +739,14 @@ def compute_signals(
                 for name, value in supplemental_signals.items()
                 if name not in DEPRECATED_SIGNAL_ALIASES
                 and name not in {
+                    "cosine_user_reply", "token_overlap", "prompt_return_after_reply_score",
+                    "prompt_similarity_prev1", "prompt_similarity_prev2",
+                    "original_reply_similarity_prev1", "original_reply_similarity_prev2",
+                    "reply_prompt_dependency_prev1", "reply_prompt_dependency_prev2",
+                    "sentence_alignment_contact_score", "sentence_alignment_coverage_score",
+                    "sentence_alignment_density_score",
+                }
+                and name not in {
                     "concession_warrant_signal",
                     "concession_warrant_pressure",
                     "concession_warrant_effective_score",
@@ -703,5 +766,21 @@ def compute_signals(
                     "sentence_frame_merge_margin",
                 }
             }
+        )
+    # Inputs here are newest first. A missing delivered embedding keeps its slot.
+    finals = prev_final_reply_embeds or []
+    for idx in (0, 1):
+        prompt = user_prev[idx] if idx < len(user_prev) else None
+        out[f"original_reply_continuity_with_prompt_prev{idx + 1}"] = _sim_prev(emb_reply, user_prev, idx)
+        out[f"prompt_prev{idx + 1}_final_reply_prev{idx + 1}_continuity"] = _sim_prev(prompt, finals, idx)
+    out["prompt_recurrence_between_prev1_prev2"] = _sim_prev(user_prev[0], user_prev, 1) if user_prev else None
+    out["final_reply_recurrence_between_prev1_prev2"] = _sim_prev(finals[0], finals, 1) if finals else None
+
+    # Match the archive's bounded regional cosines, preserving unavailable regions.
+    regions = region_embeds or []
+    for idx, label in enumerate(("opening", "middle", "ending"), start=1):
+        similarity = _sim_prev(regions[0], regions, idx) if regions else None
+        out[f"prompt_original_reply_{label}_continuity"] = (
+            None if similarity is None else max(0.0, min(1.0, similarity))
         )
     return out
