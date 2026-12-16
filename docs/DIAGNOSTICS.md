@@ -95,3 +95,51 @@ Check absolute values alongside differences. A large gap can arise even
 when both texts have low similarity. Preserve the interval, operands and
 missing values when presenting the evidence for [optional correction](ARCHITECTURE.md#3-optional-correction).
 No automatic trigger, aggregate score or acceptance cutoff has been selected.
+
+## Automated adequacy
+
+Read `profile.adequacy` on enabled turns and `before.adequacy` or
+`after.adequacy` when using the continuous controller. Version 1 estimates
+conversational fit as `likely_adequate`, `likely_inadequate` or `uncertain`.
+The estimate is provisional. EC makes no extra model call, changes no reply
+and leaves the human response verdict blank.
+
+Each supporting or contrary observation includes the comparison key, signed
+value and an explanation. The parent profile preserves the operands and
+missing values. The uncertainty list explains why EC withheld a direction.
+An empty list carries no statistical confidence guarantee.
+
+### Decision rule
+
+The [initial constants](../echo_collapse/adequacy.py) are engineering
+hypotheses awaiting calibration. The paper did not establish them.
+
+1. At each of the two prior turns, compare current request–draft similarity
+   with two alternatives. Pair the draft with the older request and the
+   request with the older original draft. Each gap is alternative minus
+   current. Below −0.05 supports current fit, above +0.05 raises concern.
+   Smaller differences and missing comparisons supply no direction.
+2. Require both gaps at one interval to point the same way. A supporting
+   estimate also requires current similarity of at least 0.30.
+3. An unrelated answer can match neither request. If current similarity and
+   the strongest sampled sentence match are both below 0.20, record weak
+   contact. This can support `likely_inadequate` when the current request
+   matches an older draft more closely by over 0.05, even if the first gap
+   is inconclusive. Unsampled sentences cannot satisfy this condition.
+4. For multiple request units, a strongest-match minus coverage gap of
+   at least 0.20 adds contrary evidence. It cannot settle adequacy alone.
+5. Return `uncertain` for conflicting evidence, an inconclusive comparison,
+   missing current similarity, or similarity of at least 0.98 to the request
+   or a prior original draft. Repetition can be appropriate. First turns
+   lack a reference exchange. Local hash vectors always cause abstention.
+
+For example, current similarity 0.65 against alternatives 0.30 and 0.40
+gives −0.35 and −0.25. With no counterevidence or ambiguity, EC estimates
+`likely_adequate`. A coverage gap of 0.40 changes that to `uncertain`.
+The comparisons share operands and never count as independent votes.
+
+Only the relevant subset of the 21 eligible measurements enters this rule.
+The other comparisons remain visible. Hosts must use compatible semantic
+vectors across turns. Topic similarity can miss incorrect facts, omitted
+requirements, or a change in intent. Evaluate on independent conversations
+using the [validation plan](ARCHITECTURE.md#validate-adequacy-independently).

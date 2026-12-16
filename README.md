@@ -9,7 +9,10 @@ The [continuous controller](echo_collapse/continuous.py) can ask the model
 to reconsider a supplied draft using one general instruction, then remeasure
 the candidate. The host decides whether to use it. The console, gateway and
 `ECController` measure each enabled turn and deliver the original draft.
-Automatic redrafting is disabled. EC does not assign an adequacy verdict.
+Automatic redrafting is disabled. Each enabled turn includes a
+[provisional adequacy assessment](docs/DIAGNOSTICS.md#automated-adequacy).
+Open Signals / Diagnostics to see the estimate, evidence and uncertainty.
+First turns and local hash embeddings yield `uncertain`.
 The console saves turns locally for review and calibration by default.
 
 - [Architecture](docs/ARCHITECTURE.md) explains the four layers and implementation status.
@@ -63,7 +66,7 @@ from echo_collapse import ECController
 
 engine = ECController()
 turn = engine.controller("What is 13 + 18?", draft="31")
-print(turn["profile"])
+print(turn["profile"]["adequacy"])
 ```
 
 Run from the repository root. The library reads exported settings. The console
@@ -159,7 +162,7 @@ context and persistence across resets.
 ## Review and calibration history
 
 The default launch saves prompts, replies, measurements, profiles and
-reviewer feedback in `logs/annotations.jsonl`. Reviewers assess the answer
+provisional assessments and reviewer feedback in `logs/annotations.jsonl`. Reviewers assess the answer
 and record their confidence. The [calibration report](http://127.0.0.1:8000/review/calibrate-report)
 counts adequate, inadequate and pending reviews separately from historical
 routing records. Existing detector logs remain readable. These counts

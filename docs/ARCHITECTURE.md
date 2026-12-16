@@ -6,8 +6,9 @@ The assessment should stand on its own. The host can use it without
 requesting another answer. Redrafting is an optional application.
 
 **Implementation status.** The [continuous controller](../echo_collapse/continuous.py)
-returns a descriptive profile by default. It has no validated adequacy
-score or automatic redraft trigger. A host can request a redraft with
+returns a descriptive profile with an automatic, provisional adequacy estimate.
+The [initial rule](DIAGNOSTICS.md#automated-adequacy) needs independent
+validation. The estimate never triggers a redraft. A host can request a redraft with
 `reconsider=True` and decide whether to accept it. The console, gateway
 and `ECController` deliver the original draft with no automatic redraft. See the
 [runnable example](../README.md#review-a-draft-with-continuous-diagnostics).
@@ -17,7 +18,7 @@ and `ECController` deliver the original draft with no automatic redraft. See the
 | Layer | Responsibility | Output |
 | --- | --- | --- |
 | Measurement | Measure the prompt, draft and available history. | Values and input availability |
-| Diagnostics | Interpret continuous relationships in light of the request. | A profile and, once validated, evidence for and against adequacy with uncertainty |
+| Diagnostics | Interpret continuous relationships in light of the request. | A profile, provisional estimate, evidence for and against adequacy, and uncertainty |
 | Optional correction | On explicit request, give the model the evidence and one general instruction. | The original draft or a proposed revision |
 | Verification of a redraft | Remeasure the revision and let the host assess its quality. | A comparison of the two answers and a delivery decision |
 
@@ -44,7 +45,7 @@ move together. Counting them as votes would overstate the evidence.
 
 #### Conversational adequacy
 
-The intended assessment explains which observations support the draft,
+The assessment explains which observations support the draft,
 which raise concerns and what the evidence leaves unresolved. Preserve
 competing interpretations without assigning named defect or intervention
 categories. Missing history limits what EC can assess. It supplies no
@@ -57,14 +58,17 @@ the step is useful. When the measurements cannot distinguish the cases,
 report uncertainty.
 
 Embedding relationships alone cannot establish factual accuracy, logical
-validity or satisfaction of every requirement. No automatic adequacy rule
-has been selected. The host decides whether further action is warranted.
+validity or satisfaction of every requirement. The shared profile builder runs
+[assessment version 1](../echo_collapse/adequacy.py) on its existing inputs.
+The result is separate from the human response verdict. The host decides
+whether further action is warranted.
 
 ### 3. Optional correction
 
 When the host requests a redraft, send the current request, relevant
 conversation context, original draft and measured relationships together.
-The controller calls `chat_json` with one [general instruction](../echo_collapse/continuous.py)
+The controller excludes the estimate and its explanation from the model input.
+It calls `chat_json` with one [general instruction](../echo_collapse/continuous.py)
 and a single reply field. It passes the numeric profile separately from
 the conversation. The prompt includes no route labels, category-specific
 templates, or hidden earlier draft text. The model can return the original
@@ -100,7 +104,7 @@ model. A host supplying a custom client must keep the embedding space fixed.
 
 Only `accepted` changes `reply`. These states describe workflow progress.
 Initial measurement errors and host callback exceptions propagate to the
-caller. Automatic quality assessment and acceptance rules remain open.
+caller. Comparative quality and automatic acceptance rules remain open.
 
 ## Runtime boundary
 
@@ -122,7 +126,9 @@ operand name. The gateway retains neutral routing headers for compatibility.
 
 ## Review history
 
-New review cards record human adequacy and confidence. The report counts
+New review cards preserve the automatic estimate inside the profile.
+The review form keeps it hidden so reviewers can independently record
+human adequacy and confidence. The report counts
 them separately from historical intervention judgments. Prior cards retain
 their original review controls and meanings. The historical threshold and
 intervention schemas support that report only. New measured turns write
