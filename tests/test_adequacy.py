@@ -71,6 +71,24 @@ def test_embedding_only_review_uses_one_batch_and_keeps_reply():
     model.chat_json.assert_not_called()
 
 
+def test_local_hash_abstains_and_review_stays_unlabeled(monkeypatch):
+    from fastapi.testclient import TestClient
+    from ui_ec_console import app
+
+    monkeypatch.setattr(app, "SESSION", app.Session())
+    with TestClient(app.app) as client:
+        page = client.post("/send", data={"user_input": "Where next?"})
+        assert "Provisional adequacy" in page.text and "Uncertain" in page.text
+        card = client.get("/review/next").json()
+        assessment = card["profile"]["adequacy"]
+        assert assessment["estimate"] == "uncertain"
+        assert "hash" in str(assessment["uncertainty"])
+        assert not assessment["supporting"] and not assessment["contrary"]
+        assert not json.loads(app.ANNOTATIONS_PATH.read_text())["response_verdict"]
+        assert client.get("/review/calibrate-report").status_code == 200
+    assert ECController().controller("Hello", draft="Hi")["profile"]["adequacy"] == assessment
+
+
 def test_weak_contact_throughout_with_stronger_prior_match():
     # Off-topic text need not resemble an older request.
     weak = dict(cosine_user_reply=.12, original_reply_continuity_with_prompt_prev1=.10,

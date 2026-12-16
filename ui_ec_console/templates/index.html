@@ -48,6 +48,18 @@
         </div>
       </div>
       <div class="json">
+        {% if assessment %}
+        <section aria-label="Provisional adequacy">
+          <strong>Provisional adequacy · {{ assessment.estimate | replace('_', ' ') | capitalize }}</strong>
+          {% for label, observations in [('Supporting evidence', assessment.supporting), ('Contrary evidence', assessment.contrary)] %}
+            {% if observations %}
+            <p>{{ label }}</p>
+            <ul>{% for item in observations %}<li>{{ item.observation }} ({{ '%+.3f' | format(item.value) }})</li>{% endfor %}</ul>
+            {% endif %}
+          {% endfor %}
+          {% for reason in assessment.uncertainty %}<p>{{ reason }}</p>{% endfor %}
+        </section>
+        {% endif %}
         <pre class="pre">{{ json_block }}</pre>
       </div>
     </div>
