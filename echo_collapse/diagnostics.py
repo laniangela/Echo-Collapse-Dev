@@ -2,6 +2,8 @@
 
 from math import isfinite
 
+from .adequacy import assess_adequacy
+
 
 # Two operands give a signed difference. Single operands keep their units.
 COMPARISONS = (
@@ -26,7 +28,7 @@ COMPARISONS = (
 FORMULAS = {" - ".join(keys): keys for keys in COMPARISONS}
 
 
-def continuous_profile(signals, *, prompt_units=0):
+def continuous_profile(signals, *, prompt_units=0, semantic=True):
     """Status describes availability only. Each comparison stands on its own."""
     names = dict.fromkeys(key for operands in COMPARISONS for key in operands)
     inputs = {}
@@ -51,6 +53,7 @@ def continuous_profile(signals, *, prompt_units=0):
         status = "partial" if any(v is not None for v in comparisons.values()) else "insufficient_evidence"
     return {
         "version": 3,
+        "adequacy": assess_adequacy(inputs, comparisons, semantic=semantic),
         "status": status,
         "inputs": inputs,
         "missing": missing,

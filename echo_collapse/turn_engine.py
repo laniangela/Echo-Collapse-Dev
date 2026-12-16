@@ -4,6 +4,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
 from .diagnostics import continuous_profile
+from .model_client import LocalHashEmbedding
 from .metrics import compute_signals, representative_reply_units, sentence_shape_units
 
 SEMANTIC_HISTORY_MAX = 7
@@ -218,7 +219,13 @@ def run_turn_sync(
     if not user_sentence_units or not reply_sentence_units:
         for metric in ("contact", "coverage", "density"):
             observed[f"sentence_alignment_{metric}_score"] = None
-    profile = continuous_profile(observed, prompt_units=len(user_sentence_units))
+    assessment_vectors = [
+        *embedded, prev_emb_user, prev_emb_reply,
+        *sampled_recent_embeds(prev_user_embeds, steps=(1, 2)),
+        *sampled_recent_embeds(prev_original_reply_embeds, steps=(1, 2)),
+    ]
+    semantic = not any(isinstance(v, LocalHashEmbedding) for v in assessment_vectors)
+    profile = continuous_profile(observed, prompt_units=len(user_sentence_units), semantic=semantic)
     timings["turn_wall_ms"] = (time.perf_counter() - turn_t0) * 1000
     return TurnComputation(
         original_reply=original_reply, final_reply=original_reply, signals=signals,

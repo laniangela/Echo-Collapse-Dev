@@ -7,7 +7,7 @@ from math import isfinite
 
 from .diagnostics import continuous_profile
 from .metrics import compute_signals, representative_reply_units, sentence_shape_units
-from .model_client import get_model
+from .model_client import LocalHashEmbedding, get_model
 
 
 @dataclass(frozen=True)
@@ -74,7 +74,8 @@ def _measure(model, prompt, draft, history, vectors):
     if not prompts or not replies:
         for metric in ("contact", "coverage", "density"):
             signals[f"sentence_alignment_{metric}_score"] = None
-    return continuous_profile(signals, prompt_units=len(prompts))
+    semantic = not any(isinstance(v, LocalHashEmbedding) for v in vectors.values())
+    return continuous_profile(signals, prompt_units=len(prompts), semantic=semantic)
 
 
 class ContinuousController:
@@ -109,10 +110,11 @@ class ContinuousController:
         for turn in history:
             messages.extend([{"role": "user", "content": turn.prompt},
                              {"role": "assistant", "content": turn.reply}])
+        measurements = {k: v for k, v in before.items() if k != "adequacy"}
         messages.extend([
             {"role": "user", "content": prompt},
             {"role": "assistant", "content": draft},
-            {"role": "user", "content": json.dumps(before, allow_nan=False)},
+            {"role": "user", "content": json.dumps(measurements, allow_nan=False)},
         ])
         try:
             response = self.model.chat_json(system=(system + "\n\n" + INSTRUCTION).strip(),

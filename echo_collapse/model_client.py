@@ -37,6 +37,10 @@ def _split_sentences(text: str) -> list[str]:
     return [s.strip() for s in re.split(r"(?<=[.!?])\s+", normalized) if s.strip()]
 
 
+class LocalHashEmbedding(list):
+    """Carry fallback provenance with the vector across batches and sessions."""
+
+
 class ModelClient:
     """Unified client for embeddings + chat completions with local fallback."""
 
@@ -95,7 +99,7 @@ class ModelClient:
             chunk = digest[2 * i : 2 * i + 2]
             raw = int.from_bytes(chunk, "big")
             vals.append((raw / 65535.0) * 2.0 - 1.0)
-        return vals
+        return LocalHashEmbedding(vals)
 
     def _extract_context_payload(self, message_text: str) -> tuple[str, list[dict]]:
         question_match = _QUESTION_RE.search(message_text or "")
@@ -232,7 +236,7 @@ class ModelClient:
                 "latency_ms": elapsed_ms,
             }
 
-        if not self.embedding_cache_max_entries:
+        if not self.embedding_cache_max_entries or used_model == "local-hash-embed":
             return vectors
 
         for text, vector in zip(missing_texts, vectors):
