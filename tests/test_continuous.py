@@ -73,6 +73,10 @@ def test_unknown_prior_draft_and_lost_region_are_unavailable(model):
     assert review["before"]["comparisons"][key] is not None
     assert review["after"]["comparisons"][key] is None
     assert review["changes"][key] is None
+    for name in ("minimum_contact", "two_step_trend", "middle_reversal"):
+        assert review["before"]["interactions"][name] is not None
+        assert review["after"]["interactions"][name] is None
+        assert review["interaction_changes"][name] is None
 
 
 @pytest.mark.parametrize("candidate", [DRAFT, "   ", None])
@@ -161,6 +165,7 @@ def test_review_reuses_delivered_vectors_for_interactions_and_changes(model):
         "weighted_coverage_gap": None, "recurrence_with_weak_contact": -1,
         "prior_request_persistence": 0, "recurrence_with_prompt_return": -1,
         "prompt_answer_movement_alignment": 0,
+        "minimum_contact": None, "two_step_trend": None, "middle_reversal": None,
         "density_weighted_coverage_gap": None, "coverage_weighted_density_gap": None,
     }
     assert "interactions" not in json.loads(model.chat_json.call_args.kwargs["messages"][-1]["content"])

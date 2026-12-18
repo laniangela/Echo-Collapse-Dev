@@ -80,6 +80,26 @@ def _exchange_interactions(inputs):
     }
 
 
+def _trajectory_interactions(inputs):
+    """Summarize three sampled blocks while preserving the two signed comparisons."""
+    opening = inputs.get("prompt_original_reply_opening_continuity")
+    middle = inputs.get("prompt_original_reply_middle_continuity")
+    ending = inputs.get("prompt_original_reply_ending_continuity")
+    minimum = trend = reversal = None
+    if None not in (opening, middle, ending):
+        minimum = min(opening, middle, ending)
+        first, second = opening - middle, middle - ending
+        # Credit only the magnitude shared by both steps. A flat step
+        # gives zero for both readings, unlike an unavailable block.
+        trend = max(0, min(first, second)) - max(0, min(-first, -second))
+        reversal = max(0, min(first, -second)) - max(0, min(-first, second))
+    return {
+        "minimum_contact": minimum,
+        "two_step_trend": trend,
+        "middle_reversal": reversal,
+    }
+
+
 def _interactions(inputs, comparisons, *, prompt_units, reply_units):
     """Experimental relationships for inspection only. Keep missing distinct from zero."""
     contact = inputs.get("cosine_user_reply")
@@ -102,6 +122,7 @@ def _interactions(inputs, comparisons, *, prompt_units, reply_units):
     return {
         "weighted_coverage_gap": weighted,
         **_exchange_interactions(inputs),
+        **_trajectory_interactions(inputs),
         "density_weighted_coverage_gap": request_gap,
         "coverage_weighted_density_gap": reply_gap,
     }
@@ -140,7 +161,7 @@ def continuous_profile(signals, *, prompt_units=0, reply_units=0, semantic=True)
         "missing": missing,
         "sample_counts": {"prompt": prompt_units, "reply": reply_units},
         "comparisons": comparisons,
-        "interaction_version": 3,
+        "interaction_version": 4,
         "interactions": _interactions(
             inputs, comparisons, prompt_units=prompt_units, reply_units=reply_units,
         ),

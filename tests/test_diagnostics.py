@@ -241,10 +241,12 @@ def test_old_and_new_review_cards_keep_their_own_formulas(monkeypatch):
         assert "Experimental relationships" in page.text
         record = client.get("/review/next").json()
         assert record["profile"]["version"] == 4
-        assert record["profile"]["interaction_version"] == 3
+        assert record["profile"]["interaction_version"] == 4
         assert "Density weighted coverage gap" in page.text
         assert "Coverage weighted density gap" in page.text
-        assert len(record["profile"]["interactions"]) == 7
+        assert len(record["profile"]["interactions"]) == 10
+        assert "Middle reversal" in page.text
+        assert record["profile"]["interactions"]["two_step_trend"] is None
         assert "Prompt answer movement alignment" in page.text
         assert record["profile"]["sample_counts"]["prompt"] == 2
         assert record["profile"]["interactions"]["recurrence_with_weak_contact"] is None
@@ -262,10 +264,15 @@ def test_old_and_new_review_cards_keep_their_own_formulas(monkeypatch):
             **previous["profile"]["interactions"],
             "coverage_weighted_density_gap": None, "density_weighted_coverage_gap": .3,
         }
+        third = dict(record, id="third-v4", review_card_id="third-v4", profile=dict(record["profile"]))
+        third["profile"]["interaction_version"] = 3
+        third["profile"]["interactions"] = {
+            k: v for k, v in record["profile"]["interactions"].items() if k not in TRAJECTORY_KEYS
+        }
         with app.ANNOTATIONS_PATH.open("a") as log:
-            for card in (legacy, previous, second):
+            for card in (legacy, previous, second, third):
                 log.write(json.dumps(card) + "\n")
-        for card in (record, legacy, previous, second):
+        for card in (record, legacy, previous, second, third):
             saved = client.get("/review/card", params={"id": card["id"]}).json()
             assert saved["profile"] == card["profile"]
         assert client.get("/review/calibrate-report").status_code == 200
@@ -387,3 +394,50 @@ def test_exchange_interactions_require_delivery_and_ignore_hidden_draft():
         assert missing["interactions"][key] is None
         assert exchange_profile(a, a, b, a, a)["interactions"][key] == exchange_profile(a, a, b, a, b)["interactions"][key]
     assert exchange_profile(a, a, b, a, a)["adequacy"] == missing["adequacy"]
+
+
+TRAJECTORY_KEYS = ("minimum_contact", "two_step_trend", "middle_reversal")
+
+
+def trajectory(opening, middle, ending):
+    signals = {
+        "prompt_original_reply_opening_continuity": opening,
+        "prompt_original_reply_middle_continuity": middle,
+        "prompt_original_reply_ending_continuity": ending,
+    }
+    row = continuous_profile(signals, prompt_units=1, reply_units=6)
+    return tuple(row["interactions"][k] for k in TRAJECTORY_KEYS)
+
+
+@pytest.mark.parametrize("blocks,expected", [
+    ((.8, .8, .8), (.8, 0, 0)),
+    ((.2, .2, .2), (.2, 0, 0)),
+    ((.8, .6, .3), (.3, .2, 0)),
+    ((.8, .3, .3), (.3, 0, 0)),
+    ((.3, .6, .8), (.3, -.2, 0)),
+    ((.8, .3, .6), (.3, 0, .3)),
+    ((.8, .3, .8), (.3, 0, .5)),
+    ((.8, .3, .95), (.3, 0, .5)),
+    ((.3, .8, .3), (.3, 0, -.5)),
+    ((0, 1, 0), (0, 0, -1)),
+])
+def test_contact_trajectory_examples(blocks, expected):
+    assert trajectory(*blocks) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("invalid", [None, float("nan"), float("inf"), True])
+def test_incomplete_trajectory_has_no_full_draft_readings(invalid):
+    for i in range(3):
+        blocks = [.8, .4, .6]
+        blocks[i] = invalid
+        assert trajectory(*blocks) == (None, None, None)
+
+
+def test_trajectory_symmetry_and_bounds():
+    from itertools import product
+    for o, m, e in product((0, .25, .5, .75, 1), repeat=3):
+        floor, trend, reversal = trajectory(o, m, e)
+        assert trajectory(e, m, o) == (floor, -trend, reversal)
+        assert 0 <= floor <= 1 and abs(trend) <= .5 and abs(reversal) <= 1
+        assert trend * reversal == 0
+        assert abs(trend) + abs(reversal) == min(abs(o-m), abs(m-e))
