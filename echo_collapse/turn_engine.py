@@ -225,7 +225,10 @@ def run_turn_sync(
         *sampled_recent_embeds(prev_original_reply_embeds, steps=(1, 2)),
     ]
     semantic = not any(isinstance(v, LocalHashEmbedding) for v in assessment_vectors)
-    profile = continuous_profile(observed, prompt_units=len(user_sentence_units), semantic=semantic)
+    profile = continuous_profile(
+        observed, prompt_units=len(user_sentence_units), reply_units=len(reply_sentence_units),
+        semantic=semantic,
+    )
     timings["turn_wall_ms"] = (time.perf_counter() - turn_t0) * 1000
     return TurnComputation(
         original_reply=original_reply, final_reply=original_reply, signals=signals,

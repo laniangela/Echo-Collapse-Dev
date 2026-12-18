@@ -75,7 +75,7 @@ def _measure(model, prompt, draft, history, vectors):
         for metric in ("contact", "coverage", "density"):
             signals[f"sentence_alignment_{metric}_score"] = None
     semantic = not any(isinstance(v, LocalHashEmbedding) for v in vectors.values())
-    return continuous_profile(signals, prompt_units=len(prompts), semantic=semantic)
+    return continuous_profile(signals, prompt_units=len(prompts), reply_units=len(replies), semantic=semantic)
 
 
 class ContinuousController:
@@ -102,7 +102,7 @@ class ContinuousController:
         vectors = {}
         before = _measure(self.model, prompt, draft, history, vectors)
         review = dict(original_reply=draft, reply=draft, decision="measured", before=before,
-                      candidate=None, after=None, changes=None)
+                      candidate=None, after=None, changes=None, interaction_changes=None)
         if not reconsider:
             return review
 
@@ -110,7 +110,7 @@ class ContinuousController:
         for turn in history:
             messages.extend([{"role": "user", "content": turn.prompt},
                              {"role": "assistant", "content": turn.reply}])
-        measurements = {k: v for k, v in before.items() if k != "adequacy"}
+        measurements = {k: v for k, v in before.items() if k not in ("adequacy", "interactions")}
         messages.extend([
             {"role": "user", "content": prompt},
             {"role": "assistant", "content": draft},
@@ -133,11 +133,12 @@ class ContinuousController:
         except (RuntimeError, ValueError):
             return review | {"decision": "verification_failed"}
         review["after"] = after
-        review["changes"] = {
-            key: after["comparisons"][key] - value
-            if value is not None and after["comparisons"][key] is not None else None
-            for key, value in before["comparisons"].items()
-        }
+        for field, delta in (("comparisons", "changes"), ("interactions", "interaction_changes")):
+            review[delta] = {
+                key: after[field][key] - value
+                if value is not None and after[field][key] is not None else None
+                for key, value in before[field].items()
+            }
         approval = accept(draft, candidate) if accept is not None else None
         if approval is True:
             return review | {"decision": "accepted", "reply": candidate}

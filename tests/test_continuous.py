@@ -69,7 +69,7 @@ def test_unknown_prior_draft_and_lost_region_are_unavailable(model):
     review = ContinuousController(model).review(QUESTION, draft, history=history, reconsider=True)
     assert review["before"]["comparisons"][GAP] is None
     assert review["before"]["inputs"]["prompt_prev1_final_reply_prev1_continuity"] is not None
-    key = "prompt_original_reply_opening_continuity - prompt_original_reply_ending_continuity"
+    key = "prompt_original_reply_middle_continuity - prompt_original_reply_ending_continuity"
     assert review["before"]["comparisons"][key] is not None
     assert review["after"]["comparisons"][key] is None
     assert review["changes"][key] is None
@@ -143,3 +143,21 @@ def test_two_lags_use_original_drafts_and_delivered_answers_separately(model):
     assert inputs["original_reply_similarity_prev2"] == pytest.approx(1)
     assert inputs["original_reply_similarity_prev1"] < 1
     assert inputs["final_reply_recurrence_between_prev1_prev2"] is not None
+
+
+def test_review_reuses_delivered_vectors_for_interactions_and_changes(model):
+    vectors = {"old": [1, 0], "sent": [0, 1], "unused": [1, 0],
+               "latest": [1, 0], "draft": [0, 1], "updated": [1, 0]}
+    model.chat_json.return_value = {"reply": "updated"}
+    model.embed.side_effect = lambda texts: [vectors[t] for t in texts]
+    review = ContinuousController(model).review(
+        "latest", "draft", history=[Exchange("old", "sent", draft="unused")], reconsider=True)
+    before = review["before"]
+    assert before["inputs"]["original_reply_similarity_prev1"] == 0
+    assert before["inputs"]["draft_final_reply_prev1_similarity"] == 1
+    assert before["interactions"]["recurrence_with_weak_contact"] == 1
+    assert review["after"]["interactions"]["recurrence_with_weak_contact"] == 0
+    assert review["interaction_changes"] == {"weighted_coverage_gap": None, "recurrence_with_weak_contact": -1}
+    assert "interactions" not in json.loads(model.chat_json.call_args.kwargs["messages"][-1]["content"])
+    assert model.embed.call_count == 2
+    assert review["reply"] == "draft"

@@ -12,12 +12,14 @@ def test_evidence_is_independent_of_prototypes_and_router():
         task_misalignment_feedback_score turn_resolution_score unresolved_need_semantic_score
         user_pressure_score""".split())
     signals = dict.fromkeys(names - prototypes, .5)
-    expected = continuous_profile(signals, prompt_units=2)
+    delivered = {"prompt_final_reply_prev1_similarity", "draft_final_reply_prev1_similarity"}
+    signals.update(dict.fromkeys(delivered, .5))
+    expected = continuous_profile(signals, prompt_units=2, reply_units=2)
     assert expected["status"] == "measured"
-    assert set(expected["inputs"]) <= names - prototypes
+    assert set(expected["inputs"]) == (names - prototypes) | delivered
     signals.update(dict.fromkeys(prototypes, 1))
     signals.update(intervention="REANCHOR", concession_warrant_pressure=1, branch_markers=99)
-    assert continuous_profile(signals, prompt_units=2) == expected
+    assert continuous_profile(signals, prompt_units=2, reply_units=2) == expected
 
 
 def test_console_and_review_share_evidence():
@@ -74,7 +76,7 @@ def test_complete_three_turn_example_uses_measured_values(turn_context):
         context.draft = draft
         turn = engine.evaluate(context)
         history.append((prompt, turn))
-    assert turn.profile["version"] == 3 and turn.profile["status"] == "measured"
+    assert turn.profile["version"] == 4 and turn.profile["status"] == "measured"
     for key, value in turn.profile["inputs"].items():
         assert value is not None and value == pytest.approx(turn.signals[key])
 
@@ -86,7 +88,7 @@ def test_missing_is_not_zero(missing):
                                   prompt_original_reply_ending_continuity=missing))
     assert row["status"] == "partial"
     assert "prompt_original_reply_ending_continuity" in row["missing"]
-    assert row["comparisons"]["prompt_original_reply_opening_continuity - prompt_original_reply_ending_continuity"] is None
+    assert "prompt_original_reply_opening_continuity - prompt_original_reply_ending_continuity" not in row["comparisons"]
     assert row["comparisons"]["prompt_original_reply_opening_continuity - prompt_original_reply_middle_continuity"] == .75
 
 
@@ -117,7 +119,7 @@ def test_missing_history_and_unsampled_sentences_are_not_zero(turn_context):
     assert key in turn.profile["missing"]
     second = turn_context("Hi", ("Hi", turn))
     second.draft = "Hi"
-    assert engine.evaluate(second).profile["comparisons"][key] == 0
+    assert engine.evaluate(second).profile["inputs"][key] == 0
     second.prev_final_reply_embeds[-1] = None
     assert key in engine.evaluate(second).profile["missing"]
 
@@ -136,7 +138,7 @@ def test_coverage_needs_multiple_prompt_units():
     ("sentence_alignment_contact_score", "sentence_alignment_density_score"),
     ("prompt_original_reply_opening_continuity", "prompt_original_reply_middle_continuity"),
     ("prompt_original_reply_middle_continuity", "prompt_original_reply_ending_continuity"),
-    ("prompt_original_reply_opening_continuity", "prompt_original_reply_ending_continuity"),
+    ("prompt_similarity_prev1", "prompt_final_reply_prev1_similarity"),
     ("original_reply_similarity_prev1", "prompt_similarity_prev1"),
     ("original_reply_similarity_prev2", "prompt_similarity_prev2"),
     ("final_reply_recurrence_between_prev1_prev2", "prompt_recurrence_between_prev1_prev2"),
@@ -149,7 +151,7 @@ def test_signed_comparisons_use_the_correct_operands(operands):
     first, second = operands
     key = " - ".join(operands)
     for value in (.25, .5, .75):
-        row = continuous_profile({first: .5, second: value}, prompt_units=2)
+        row = continuous_profile({first: .5, second: value}, prompt_units=2, reply_units=2)
         assert row["comparisons"][key] == .5 - value
 
 
@@ -170,3 +172,59 @@ def test_full_profile_matches_explicit_host_history(turn_context):
         assert turn.profile == host.review(prompt, draft, history=delivered)["before"]
         generated.append((prompt, turn))
         delivered.append(Exchange(prompt, draft, draft))
+
+
+def test_signed_return_uses_delivered_answer_and_preserves_clipped_paper_input():
+    from echo_collapse.metrics import compute_signals
+
+    def measured(delivered):
+        signals = compute_signals("prompt", "draft", [1, 0], [0, 1],
+                                  prev_emb_user=[0, 1], prev_emb_reply=[1, 0],
+                                  prev_reply_embeds=[[0, 1]], prev_final_reply_embeds=[delivered])
+        return continuous_profile(signals)
+
+    key = "prompt_similarity_prev1 - prompt_final_reply_prev1_similarity"
+    row = measured([1, 0])
+    assert row["inputs"]["prompt_return_after_reply_score"] == 0
+    assert row["inputs"]["reply_prompt_dependency_prev1"] == 0
+    assert row["comparisons"][key] == -1
+    assert measured([-1, 0])["comparisons"][key] == 1
+    assert measured(None)["comparisons"][key] is None
+    assert measured(None)["interactions"]["recurrence_with_weak_contact"] is None
+    assert row["adequacy"] == measured(None)["adequacy"]
+    assert not {"prompt_return_after_reply_score", "token_overlap", "cosine_user_reply"} & row["comparisons"].keys()
+
+
+@pytest.mark.parametrize("peak,coverage,contact,expected", [(.85,.60,.8,.17),(.45,.20,.3,.03375),(.6,.3,-.2,0)])
+def test_weighted_coverage_and_density_require_independent_sample_counts(peak, coverage, contact, expected):
+    signals = dict(sentence_alignment_contact_score=peak, sentence_alignment_coverage_score=coverage,
+                   sentence_alignment_density_score=peak, cosine_user_reply=contact)
+    row = continuous_profile(signals, prompt_units=2, reply_units=1)
+    density = "sentence_alignment_contact_score - sentence_alignment_density_score"
+    assert row["comparisons"][density] is None and "two_reply_units" in row["missing"]
+    assert row["interactions"]["weighted_coverage_gap"] == pytest.approx(expected)
+    other = continuous_profile(signals, prompt_units=1, reply_units=2)
+    assert other["comparisons"][density] == 0
+    assert other["interactions"]["weighted_coverage_gap"] is None
+
+
+@pytest.mark.parametrize("contact,expected", [(.2,.4096),(.8,.1024),(-.2,.512),(None,None)])
+def test_joint_recurrence_uses_final_reply_and_preserves_absence(contact, expected):
+    signals = dict(prompt_similarity_prev1=.8, draft_final_reply_prev1_similarity=.8,
+                   original_reply_similarity_prev1=0, prompt_prev1_final_reply_prev1_continuity=.2,
+                   cosine_user_reply=contact)
+    value = continuous_profile(signals)["interactions"]["recurrence_with_weak_contact"]
+    if expected is None:
+        assert value is None
+    else:
+        assert value == pytest.approx(expected)
+
+
+def test_net_change_can_be_derived_even_if_middle_missing():
+    from echo_collapse.diagnostics import opening_to_end
+    for middle in (.25, None):
+        row = continuous_profile(dict(prompt_original_reply_opening_continuity=.75,
+                                      prompt_original_reply_middle_continuity=middle,
+                                      prompt_original_reply_ending_continuity=.75))
+        assert opening_to_end(row) == 0
+    assert opening_to_end(continuous_profile({})) is None

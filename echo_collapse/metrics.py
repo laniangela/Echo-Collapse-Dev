@@ -769,6 +769,9 @@ def compute_signals(
         )
     # Inputs here are newest first. A missing delivered embedding keeps its slot.
     finals = prev_final_reply_embeds or []
+    # Profile-only operands. A prior draft cannot stand in for a missing delivery.
+    out["prompt_final_reply_prev1_similarity"] = _sim_prev(emb_user, finals, 0)
+    out["draft_final_reply_prev1_similarity"] = _sim_prev(emb_reply, finals, 0)
     for idx in (0, 1):
         prompt = user_prev[idx] if idx < len(user_prev) else None
         out[f"original_reply_continuity_with_prompt_prev{idx + 1}"] = _sim_prev(emb_reply, user_prev, idx)
