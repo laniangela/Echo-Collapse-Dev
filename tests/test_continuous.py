@@ -157,7 +157,10 @@ def test_review_reuses_delivered_vectors_for_interactions_and_changes(model):
     assert before["inputs"]["draft_final_reply_prev1_similarity"] == 1
     assert before["interactions"]["recurrence_with_weak_contact"] == 1
     assert review["after"]["interactions"]["recurrence_with_weak_contact"] == 0
-    assert review["interaction_changes"] == {"weighted_coverage_gap": None, "recurrence_with_weak_contact": -1}
+    assert review["interaction_changes"] == {
+        "weighted_coverage_gap": None, "recurrence_with_weak_contact": -1,
+        "density_weighted_coverage_gap": None, "coverage_weighted_density_gap": None,
+    }
     assert "interactions" not in json.loads(model.chat_json.call_args.kwargs["messages"][-1]["content"])
     assert model.embed.call_count == 2
     assert review["reply"] == "draft"

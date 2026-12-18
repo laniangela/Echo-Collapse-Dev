@@ -110,7 +110,7 @@ class ContinuousController:
         for turn in history:
             messages.extend([{"role": "user", "content": turn.prompt},
                              {"role": "assistant", "content": turn.reply}])
-        measurements = {k: v for k, v in before.items() if k not in ("adequacy", "interactions")}
+        measurements = {k: v for k, v in before.items() if k not in ("adequacy", "interactions", "interaction_version")}
         messages.extend([
             {"role": "user", "content": prompt},
             {"role": "assistant", "content": draft},

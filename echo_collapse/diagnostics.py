@@ -39,13 +39,24 @@ def _clip(value):
     return min(1.0, max(0.0, value))
 
 
-def _interactions(inputs, comparisons):
+def _interactions(inputs, comparisons, *, prompt_units, reply_units):
     """Experimental relationships for inspection only. Keep missing distinct from zero."""
     contact = inputs.get("cosine_user_reply")
-    gap = comparisons["sentence_alignment_contact_score - sentence_alignment_coverage_score"]
+    coverage_gap = comparisons["sentence_alignment_contact_score - sentence_alignment_coverage_score"]
+    density_gap = comparisons["sentence_alignment_contact_score - sentence_alignment_density_score"]
     weighted = None
-    if gap is not None and contact is not None:
-        weighted = _clip(contact) * inputs["sentence_alignment_contact_score"] * gap
+    if coverage_gap is not None and contact is not None:
+        weighted = _clip(contact) * inputs["sentence_alignment_contact_score"] * coverage_gap
+
+    # Each gap requires variation on its own side. The opposite mean needs
+    # only one sampled unit, and can equal the peak by construction.
+    density = inputs.get("sentence_alignment_density_score")
+    coverage = inputs.get("sentence_alignment_coverage_score")
+    request_gap = reply_gap = None
+    if reply_units and density is not None and coverage_gap is not None:
+        request_gap = density * max(0.0, coverage_gap)
+    if prompt_units and coverage is not None and density_gap is not None:
+        reply_gap = coverage * max(0.0, density_gap)
 
     recurrence = None
     prompt_repeat = inputs.get("prompt_similarity_prev1")
@@ -56,7 +67,12 @@ def _interactions(inputs, comparisons):
             _clip(prompt_repeat) * _clip(answer_repeat)
             * (1 - _clip(prior_contact)) * (1 - _clip(contact))
         )
-    return {"weighted_coverage_gap": weighted, "recurrence_with_weak_contact": recurrence}
+    return {
+        "weighted_coverage_gap": weighted,
+        "recurrence_with_weak_contact": recurrence,
+        "density_weighted_coverage_gap": request_gap,
+        "coverage_weighted_density_gap": reply_gap,
+    }
 
 
 def continuous_profile(signals, *, prompt_units=0, reply_units=0, semantic=True):
@@ -92,5 +108,8 @@ def continuous_profile(signals, *, prompt_units=0, reply_units=0, semantic=True)
         "missing": missing,
         "sample_counts": {"prompt": prompt_units, "reply": reply_units},
         "comparisons": comparisons,
-        "interactions": _interactions(inputs, comparisons),
+        "interaction_version": 2,
+        "interactions": _interactions(
+            inputs, comparisons, prompt_units=prompt_units, reply_units=reply_units,
+        ),
     }

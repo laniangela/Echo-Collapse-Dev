@@ -241,13 +241,68 @@ def test_old_and_new_review_cards_keep_their_own_formulas(monkeypatch):
         assert "Experimental relationships" in page.text
         record = client.get("/review/next").json()
         assert record["profile"]["version"] == 4
+        assert record["profile"]["interaction_version"] == 2
+        assert "Density weighted coverage gap" in page.text
+        assert "Coverage weighted density gap" in page.text
+        assert len(record["profile"]["interactions"]) == 4
         assert record["profile"]["sample_counts"]["prompt"] == 2
         assert record["profile"]["interactions"]["recurrence_with_weak_contact"] is None
         legacy = dict(record, id="previous-profile", review_card_id="previous-profile",
                       profile={"version": 3, "comparisons": {"prompt_return_after_reply_score": 0}})
+        previous = dict(record, id="first-v4", review_card_id="first-v4", profile=dict(record["profile"]))
+        previous["profile"].pop("interaction_version")
+        previous["profile"]["interactions"] = {
+            key: record["profile"]["interactions"][key]
+            for key in ("weighted_coverage_gap", "recurrence_with_weak_contact")
+        }
         with app.ANNOTATIONS_PATH.open("a") as log:
-            log.write(json.dumps(legacy) + "\n")
-        for card in (record, legacy):
+            for card in (legacy, previous):
+                log.write(json.dumps(card) + "\n")
+        for card in (record, legacy, previous):
             saved = client.get("/review/card", params={"id": card["id"]}).json()
             assert saved["profile"] == card["profile"]
         assert client.get("/review/calibrate-report").status_code == 200
+
+
+@pytest.mark.parametrize("prompt,reply,expected", [
+    ("ab", "aa", (.5, 0)),    # Every reply unit matches the same half of the prompt.
+    ("aa", "ab", (0, .5)),    # Every prompt unit matches the same half of the reply.
+    ("ab", "ac", (.25, .25)), # One match, one unmatched unit on each side.
+    ("ab", "ab", (0, 0)),     # Uniformly strong.
+    ("ab", "cc", (0, 0)),     # Uniformly weak.
+    ("ab", "a", (.5, None)),
+    ("a", "ab", (None, .5)),
+    ("a", "a", (None, None)),
+    ("", "ab", (None, None)),
+    ("ab", "", (None, None)),
+])
+def test_coverage_density_interactions_from_sentence_vectors(prompt, reply, expected):
+    from echo_collapse.metrics import sentence_alignment_scores
+
+    vectors = {"a": [1, 0, 0], "b": [0, 1, 0], "c": [0, 0, 1]}
+    signals = sentence_alignment_scores(
+        user_sentence_embeds=[vectors[x] for x in prompt],
+        reply_sentence_embeds=[vectors[x] for x in reply],
+    )
+    profile = continuous_profile(signals, prompt_units=len(prompt), reply_units=len(reply))
+    interactions = profile["interactions"]
+    assert (interactions["density_weighted_coverage_gap"],
+            interactions["coverage_weighted_density_gap"]) == expected
+
+
+def test_density_changes_weighted_gap_without_changing_adequacy():
+    def profile(density):
+        return continuous_profile(dict(
+            cosine_user_reply=.8, sentence_alignment_contact_score=.9,
+            sentence_alignment_coverage_score=.6, sentence_alignment_density_score=density,
+            original_reply_continuity_with_prompt_prev1=.2, reply_prompt_dependency_prev1=.2,
+        ), prompt_units=2, reply_units=2)
+
+    focused, mixed = profile(.9), profile(.6)
+    assert focused["adequacy"] == mixed["adequacy"]
+    assert focused["interactions"]["density_weighted_coverage_gap"] == pytest.approx(.27)
+    assert mixed["interactions"]["density_weighted_coverage_gap"] == pytest.approx(.18)
+    assert mixed["interactions"]["coverage_weighted_density_gap"] == pytest.approx(.18)
+    assert mixed["interactions"]["weighted_coverage_gap"] == focused["interactions"]["weighted_coverage_gap"]
+    for key in ("density_weighted_coverage_gap", "coverage_weighted_density_gap"):
+        assert profile(float("nan"))["interactions"][key] is None
