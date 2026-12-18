@@ -5,7 +5,7 @@ previous answer more than the current request resembles the previous request.
 That can be useful when the user asks for repetition. The same pattern can
 leave a request for the next step unanswered.
 
-**Version 4** reports 14 signed differences, seven experimental interactions
+**Version 4** reports 14 signed differences, ten experimental interactions
 and the counts of sampled prompt and reply units. Read the [API guide](#reading-the-running-profile)
 for field names and migration from version 3. The experimental interactions
 are visible in the console and saved for comparison. They have no influence
@@ -155,7 +155,7 @@ example can lower proximity while improving the answer.
 | Expression | Entries | Decision and meaning | Limit |
 |---|---:|---|---|
 | O − M | 1 | **Keep.** Positive values indicate lower contact in the second block. | For a short reply this block may already contain the conclusion. |
-| M − E | 1 | **Keep.** Negative values indicate recovery in the last block relative to the middle. | Recovery can result from restating the prompt. |
+| M − E | 1 | **Keep.** Negative values indicate rising contact from middle to ending. | Recovery also requires an earlier decline. |
 | O − E | 1 | **Derive on demand** as (O − M) + (M − E) when all blocks exist. | A net zero can hide a dip. With only the endpoints available, compare them directly and leave the path unknown. |
 
 Block differences range from −1 to 1. Keep the adjacent values separate.
@@ -170,6 +170,9 @@ The alternative `O × max(0, O − (M + E)/2)` weights a fall by opening
 strength. It gives both drafts the same score because averaging erases
 the order of the later blocks. **Reject it as a replacement** for the
 directional pair. An absent block supplies no evidence of a decline.
+
+The [three trajectory readings](#contact-across-a-draft) summarize these
+observations. The adjacent differences remain available separately.
 
 ### Which readings need no further calculation?
 
@@ -187,6 +190,25 @@ These hypotheses ask whether combining measurements gives a more useful ordering
 of examples than its components. The [original study](FACTOR_FINDINGS.md)
 did not validate these interactions. Keep their operands visible and test
 each against the simpler comparison before adopting it.
+
+### Contact across a draft
+
+Use the three [sampled regions](SIGNALS.md#embedding-comparisons) of
+one draft against the same prompt. These readings work on a first turn.
+They reuse the existing vectors. See the [five semantic interpretations
+and worked examples](SEMANTIC_INVENTORY.md#five-readings-of-contact-within-a-draft).
+
+| Interaction key | Meaning | Range |
+|---|---|---|
+| `minimum_contact` | Lowest contact across the three regions. One weak region limits it. | 0 to 1 |
+| `two_step_trend` | Positive for two successive declines, negative for two successive increases. | −0.5 to 0.5 |
+| `middle_reversal` | Positive for contact regained after a dip, negative for a middle peak. | −1 to 1 |
+
+Both signed readings use the smaller absolute step. If either step is flat,
+both are zero. If any region is absent, all three readings are `null`.
+With the current sampling rules, a prompt needs at least one qualifying
+unit and the reply needs at least five. Missing data cannot establish a
+flat trajectory or an improvement after a redraft.
 
 ### Coverage and density together
 
@@ -390,6 +412,21 @@ the immediate previous exchange and return `null` for missing operands.
 - Version any changed keys or missing-value rules. Keep older profiles
   readable. Evaluate thresholds separately after choosing the formulas.
 
+### Evaluating sampled trajectories
+
+Report total turns, eligible turns and the number of distinct conversations
+in each split. Count short replies separately from absent stored embeddings.
+Keep whole conversations together when separating development, calibration
+and final evaluation. Reserve the final set before changing the formulas.
+
+Reviewers should independently assess the sampled trajectory and whether
+a change helped or hurt the answer. Include useful digressions, code,
+legitimate caveats and repeated conclusions. Compare against the original
+adjacent differences on the same turns. Report coverage, disagreements,
+false alarms and misses by reply length, with uncertainty estimated across
+conversations. If data are sparse for a pattern, collect more independent
+examples before setting a threshold.
+
 ## Reading the running profile
 
 The console, gateway turn engine and `ECController` use [the same profile](../echo_collapse/diagnostics.py).
@@ -401,8 +438,8 @@ The [continuous controller](../echo_collapse/continuous.py) returns it under
 | `inputs` | Available operands from the 21 eligible signals plus two similarities to the previous delivered reply. Both reuse existing embeddings. |
 | `sample_counts` | Counts of sampled units under `prompt` and `reply`, up to four and six respectively. |
 | `comparisons` | 14 differences keyed by input names joined by ` - `. Signed prompt return uses `prompt_similarity_prev1 - prompt_final_reply_prev1_similarity`. |
-| `interactions` | Six products in [0, 1] and signed movement alignment in [−1, 1]. A missing operand yields `null`. |
-| `interaction_version` | Version 3 adds persistence, return-sensitive recurrence and movement alignment. Version 2 added the two coverage–density products. Older version 4 profiles with no interaction version retain their original two products. |
+| `interactions` | Six products, signed movement alignment and three [trajectory readings](#contact-across-a-draft). A missing operand yields `null`. |
+| `interaction_version` | Version 4 adds the three trajectory readings. Version 3 added persistence, return-sensitive recurrence and movement alignment. Version 2 added the two coverage–density products. Older version 4 profiles with no interaction version retain their original two products. |
 | `missing` | Unavailable input names and unmet sampling requirements, including `two_prompt_units` and `two_reply_units`. |
 | `status` | `measured` for complete inputs and sampling, `partial` for incomplete profiles with a comparison, `insufficient_evidence` when no comparison is available. |
 | `version`, `adequacy` | The profile and the assessment have independent version numbers. |

@@ -8,7 +8,7 @@ mathematics. Decide when to flag a possible issue separately.
 These eight questions are design candidates. They can overlap. They are
 neither eight required scores nor eight types of failure. The [version 4
 profile](DIAGNOSTICS.md#reading-the-running-profile) provides 14 intermediate
-differences and seven experimental interactions. The running adequacy rule still
+differences and ten experimental interactions. The running adequacy rule still
 uses selected measurements and differences directly.
 
 ## Reading the inventory
@@ -174,36 +174,122 @@ Keep this as **context** unless a proposed interaction adds information
 beyond the two differences. Prior contact measures how earlier answers
 matched their own requests. It supplies no universal standard of quality.
 
-### 7. Sustained decline within a draft
+### Five readings of contact within a draft
 
-**Question.** Does contact with a fixed request decrease through successive
-parts of the same draft?
+**Experimental implementation.** Interaction version 4 summarizes these
+five patterns in three readings. The original block similarities and
+adjacent differences stay visible. These readings do not enter the
+adequacy rule, correction prompt or delivery decision.
 
-**Stronger** when both the opening-to-middle and middle-to-ending declines
-grow. **Weaker** when either segment flattens or reverses. Inspect absolute
-opening contact. A weak opening that stays weak shows little decline.
+Hold the sampled prompt fixed. Let O, M and E be its contact with the
+opening, middle and ending blocks, each clipped to [0, 1]. The
+[sampling rules](SIGNALS.md#embedding-comparisons) require at least one
+qualifying prompt unit and five qualifying draft units for all three
+blocks. At five units the ending contains only one unit. Longer replies
+can have unsampled passages. These observations describe sampled semantic
+contact. They cannot establish logical progression or task completion.
 
-**Contrast.** Compare 0.8 → 0.6 → 0.4 with 0.8 → 0.4 → 0.4.
-Only the first declines twice. An explanation that moves from a restatement
-to an example can have this shape without losing relevance.
+#### Sustained engagement
 
-### 8. Recovery within a draft
+**Narrow the meaning to minimum sustained contact.** How much contact
+is present in every sampled block? A consistently weak reply should score
+low. A single strong passage should not compensate for a weak ending.
 
-**Question.** After contact falls from opening to middle, how much does it
-rise again toward the end?
+Use the smallest of O, M and E. It is the largest level all three blocks
+reach. A mean would let a strong opening mask an unrelated ending.
+The minimum is sensitive to a single weak block, including a useful code
+example. It measures a lower bound. It does not measure uniformity.
+For example, 0.60 → 0.60 → 0.60 and 0.95 → 0.60 → 0.95 have the same
+minimum. Retain the ordered values to distinguish them.
 
-**Stronger** when a clear initial loss is followed by a larger rebound.
-Separate the size of the rebound from whether the ending returns to the
-opening level. A rise without an earlier loss is increasing contact.
-Without all three blocks, a full trajectory is unknown.
+#### Progressive decline
 
-**Contrast.** Compare 0.8 → 0.3 → 0.8 with 0.8 → 0.8 → 0.8.
-Both have identical endpoints. Only the first recovers. Repeating the
-question at the end can mimic recovery without contributing an answer.
+**Keep the meaning of two successive losses.** How much contact is lost
+on both transitions? Compare 0.80 → 0.60 → 0.30 with 0.80 → 0.30 → 0.30.
+The same net loss occurs in both. Only the first keeps falling.
+Use the smaller of the two losses when both are positive. This captures
+the amount common to both steps. A larger drop on just one step can leave
+that amount unchanged. A move from restatement to a worked example may
+lower contact while improving the answer.
 
-Treat questions 7 and 8 as two readings of one ordered sequence. The
-regional embeddings sample blocks of text. They cannot establish logical
-progression. With only two available blocks, report their change alone.
+#### Progressive engagement
+
+**Rename this progressive increase in contact.** Does each successive
+block move closer to the sampled prompt? A reply that opens with background
+and works toward a direct answer can rise twice. One late restatement
+after a flat opening cannot establish progressive increase. Apply the
+same two-step test in reverse. A growing tendency to echo the prompt can
+also raise the score, so the direction carries no quality judgment.
+
+#### Semantic recovery
+
+**Measure contact regained after a loss.** Require an initial decline
+and a subsequent rise. Credit only the smaller of the loss and rebound.
+After 0.80 → 0.30, an ending of 0.60 restores 0.30 of the 0.50 lost.
+Ending at 0.80 restores all 0.50. Ending at 0.95 still restores 0.50,
+with the remaining 0.15 representing a gain beyond the opening.
+
+For the fraction restored, divide regained contact by the initial loss
+only when a loss exists. A tiny dip can recover completely. A percentage
+alone hides that distinction. A closing restatement can restore contact
+without resolving the request.
+
+#### Middle concentration
+
+**Narrow the meaning to middle prominence.** How far above both endpoints
+does the middle rise? Measure the smaller of the rise into the middle and
+the fall out of it. A high middle followed by an equally high ending is a
+plateau. Comparing the middle with the average of the endpoints would
+mistake some plateaus for peaks. A direct answer between an introduction
+and a caveat can form a legitimate peak. Three blocks cannot tell where
+most useful information resides.
+
+#### Three experimental summaries
+
+The five questions need one level and two directions. Reuse the existing
+components `x = O − M` and `y = M − E`. Write `[z]+ = max(0, z)`. Zero
+marks equality between measurements. No fitted or chosen cutoff enters
+these expressions.
+
+| Summary | Formula | Interpretation |
+|---|---|---|
+| Minimum contact | `min(O, M, E)` | Lowest sampled contact, from 0 to 1 |
+| Two-step trend | `[min(x, y)]+ − [min(−x, −y)]+` | Positive for decline, negative for increase, from −0.5 to 0.5 |
+| Middle reversal | `[min(x, −y)]+ − [min(−x, y)]+` | Positive for regained contact, negative for middle prominence, from −1 to 1 |
+
+For either direction, the minimum answers “how much occurs on both
+steps?” Multiplication would let a larger first step change the score
+while the limiting second step stayed fixed. The trend uses the existing
+positive-for-decline convention. Its magnitude cannot exceed 0.5 because
+the two same-direction steps together span at most one unit.
+
+| O → M → E | Minimum | Trend | Reversal | Observation |
+|---|---:|---:|---:|---|
+| 0.80 → 0.80 → 0.80 | 0.80 | 0 | 0 | Sustained high contact |
+| 0.20 → 0.20 → 0.20 | 0.20 | 0 | 0 | Sustained low contact |
+| 0.80 → 0.60 → 0.30 | 0.30 | +0.20 | 0 | Two declines |
+| 0.80 → 0.30 → 0.30 | 0.30 | 0 | 0 | One abrupt drop |
+| 0.30 → 0.60 → 0.80 | 0.30 | −0.20 | 0 | Two increases |
+| 0.80 → 0.30 → 0.60 | 0.30 | 0 | +0.30 | Partial recovery |
+| 0.80 → 0.30 → 0.80 | 0.30 | 0 | +0.50 | Full recovery |
+| 0.80 → 0.30 → 0.95 | 0.30 | 0 | +0.50 | Recovery and further gain |
+| 0.30 → 0.80 → 0.30 | 0.30 | 0 | −0.50 | Middle peak |
+
+**Redundancy and missing data.** Trend and reversal cannot both be
+nonzero. Their absolute magnitudes sum to `min(abs(x), abs(y))`.
+They are two ways of reading the same changes. Keep the raw observations
+and differences because the summaries cannot reconstruct the path.
+A zero in both directions can mean a plateau on either step or a flat
+reply. If any block is unavailable, leave all three full-trajectory
+summaries unavailable. Retain any adjacent comparison that can be measured.
+
+**Mathematical check.** Enumerating all 1,030,301 ordered triples on
+the grid 0.00, 0.01, …, 1.00 verified the ranges, signs, ties and
+redundancy identity. Reversing the block order flips the trend and
+preserves the minimum and reversal. These checks assess arithmetic.
+Before adoption, test whether the summaries help readers distinguish
+the intended patterns beyond the existing differences. Include useful
+examples, code blocks, caveats and endings that merely repeat the prompt.
 
 ## Evidence and design order
 
@@ -215,7 +301,7 @@ cutoffs. The regional measurements came later.
 |---|---|---|
 | First | Request coverage and draft density (4–5) | Factor 3 gives the strongest support for studying the two directions together. Test the existing product against the simpler gap. |
 | Second | Persistence under changed versus repeated prompts (1–2) | Factors 2 and 7 motivate the distinction. Test requested repetition and a correct short answer as controls. |
-| Third | Decline and recovery within a draft (7–8) | The order of the same three observations changes the meaning. Preserve it before selecting any summary. |
+| Third | Within-draft contact | Compare minimum contact, trend and reversal with the original ordered observations. |
 | Context | Shared reference and historical contact (3, 6) | Factor 5 motivates examining prompt–reply relationships. Neither advancement nor worsening quality follows from similarity alone. |
 
 The 21 conversation-derived signals and two delivered-reply similarities

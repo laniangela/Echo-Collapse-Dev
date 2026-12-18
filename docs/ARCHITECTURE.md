@@ -41,7 +41,7 @@ The [semantic inventory](SEMANTIC_INVENTORY.md) defines the relationships
 that guide formula design. Version 4 exposes 14 signed differences as
 intermediate mathematical components. A diagnostic can combine components
 and measurements when their joint behavior answers a distinct question.
-Seven such interactions are experimental. The current adequacy rule still
+Ten such interactions are experimental. The current adequacy rule still
 reads selected components and measurements directly. Thresholds enter
 only at assessment.
 
@@ -130,7 +130,7 @@ signals have no influence on the comparisons or reply.
 
 `ECController.controller()` returns `profile` in place of routing and
 grouped evidence fields. Clients should read `profile.comparisons` by
-operand name. The seven experimental interactions stay separate in
+operand name. The ten experimental interactions stay separate in
 `profile.interactions`. They reuse existing vectors and never enter the
 adequacy rule. The gateway retains neutral routing headers for compatibility.
 

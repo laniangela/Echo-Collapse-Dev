@@ -134,7 +134,7 @@ may show the framework Python. Check loaded extensions with
 1. Open [the console](http://127.0.0.1:8000/). A 200 confirms page rendering.
 2. With EC enabled, send a synthetic prompt such as `EC smoke 123`. Check
    for a new assistant reply and a version 4 `profile` with 14 comparisons,
-   sample counts and seven [experimental interactions](docs/DIAGNOSTICS.md#experimental-interactions).
+   sample counts and ten [experimental interactions](docs/DIAGNOSTICS.md#experimental-interactions).
    Missing values appear as `null`. The interactions have no effect on adequacy.
    The form posts `user_input` to `/send`. This handler can render an error
    or cancellation with HTTP 200, so inspect the response body.
