@@ -5,9 +5,9 @@ previous answer more than the current request resembles the previous request.
 That can be useful when the user asks for repetition. The same pattern can
 leave a request for the next step unanswered.
 
-**Version 4** reports 14 signed differences, four experimental interactions
+**Version 4** reports 14 signed differences, seven experimental interactions
 and the counts of sampled prompt and reply units. Read the [API guide](#reading-the-running-profile)
-for field names and migration from version 3. The experimental products
+for field names and migration from version 3. The experimental interactions
 are visible in the console and saved for comparison. They have no influence
 on [adequacy](#automated-adequacy), redrafting or human review labels.
 
@@ -183,9 +183,9 @@ Reprinting them in a comparison list creates no additional evidence.
 
 ## Experimental interactions
 
-These hypotheses ask whether a conjunction gives a more useful ordering
+These hypotheses ask whether combining measurements gives a more useful ordering
 of examples than its components. The [original study](FACTOR_FINDINGS.md)
-did not validate these products. Keep their operands visible and test
+did not validate these interactions. Keep their operands visible and test
 each against the simpler comparison before adopting it.
 
 ### Coverage and density together
@@ -278,17 +278,93 @@ With both recurrences at 0.8, two contact values of 0.2 yield 0.4096.
 Raising current contact to 0.8 lowers the result to 0.1024. A zero can
 arise from any single zero factor. A repeated short answer can be correct.
 
-This bounded variant uses four factors. A further factor `1 − clip(S(P,F₁))`
-would restrict the question to prompts that also resemble the previous
-answer less. Test its incremental contribution separately. Neither variant
-establishes intent to reassert a request. Use delivered replies throughout.
-If F₁ differs from H₁, version 3 R₁ alone cannot supply the required value.
+### Recurrence with prompt return
+
+The previous product can rise in a continuing exchange where the user
+is following up on the answer. To examine that distinction, keep the
+same three answer and contact factors. Replace the prompt recurrence
+factor with the amount by which the current prompt favors the previous
+request over the delivered answer, considering positive similarities only.
+
+For the next three readings let X = S(P,F₁) and Y = S(D,F₁). The user
+received F₁. A hidden draft cannot supply X or Y. Write c for clipping
+to [0, 1] and [x]+ for max(0, x).
+
+```text
+recurrence_with_prompt_return =
+    [c(U₁) − c(X)]+ × c(Y) × (1 − c(A₁)) × (1 − c(C))
+```
+
+The existing signed component U₁ − X remains visible in full. Clipping
+the operands before taking the positive part prevents a negative
+similarity to the last answer from amplifying prompt recurrence.
+Replacing U₁ avoids weighting it twice. The variant never exceeds
+`recurrence_with_weak_contact`. Compare the two as alternatives.
+
+With U₁ and Y both 0.8 and A₁ and C both 0.2, the original score is
+0.4096. X = 0.2 gives 0.3072 in the variant. X = 0.8 gives zero.
+A follow-up may quote the previous answer to dispute it, so zero cannot
+rule out correction. Neither reading establishes intent or inadequacy.
+
+### Persistence across a change of request
+
+Does the draft repeat the delivered answer while continuing to favor
+the preceding request? Prompt movement and answer recurrence alone
+can also describe shared boilerplate. Require a third property, closer
+contact with the earlier request than with the current one.
+
+```text
+prior_request_persistence = (1 − c(U₁)) × c(Y) × [c(T₁) − c(C)]+
+```
+
+The first term grows as prompt similarity falls, the second measures
+answer recurrence, and the last isolates the earlier request's advantage.
+For U₁ = 0.6, Y = 1, T₁ = 1 and C = 0.6 the product is 0.16. The same
+repeated answer scores zero if both requests match it equally. Read Y
+directly when repetition alone matters. A user can explicitly ask for
+the same instructions in different words and produce a positive value.
+
+### Movement alignment
+
+Do the changes in the request and the answer point in similar directions?
+Two similarity magnitudes tell us how far each text moved. They cannot
+distinguish parallel from opposing movement. Use the dot product of the
+two displacements in the same embedding space. Here p, d, p₁ and f₁
+denote unit-length vectors. Expanding the product reuses four signed
+cosines that EC already computes.
+
+```text
+prompt_answer_movement_alignment
+    = (p − p₁) · (d − f₁) / 4
+    = (C − T₁ + A₁ − X) / 4
+```
+
+Each displacement has length at most two. Dividing by four bounds the
+result in [−1, 1] while preserving direction and magnitude. Positive
+means the movements have a shared direction. Negative means they oppose
+one another. Zero can mean perpendicular movement or no change on one
+side. Small movements contribute little, even when parallel.
+
+For a concrete check, use mutually perpendicular unit vectors a, b, c, d.
+In every row below both prompt recurrence and answer recurrence are zero.
+
+| Prompt change | Answer change | Alignment | Interpretation |
+|---|---|---:|---|
+| a → b | a → b | +0.50 | Same change |
+| a → b | b → a | −0.50 | Opposite change |
+| a → b | c → d | 0 | Perpendicular changes |
+| a → b | a → c | +0.25 | Same departure, unrelated destinations |
+
+The last row shows why a positive result cannot establish successful
+adaptation. Inspect C and the two cross-turn pairings. The score carries
+information about their joint geometry and shares their evidence.
+It uses signed cosines without clipping. All three new readings use
+the immediate previous exchange and return `null` for missing operands.
 
 ### Alternatives to leave out
 
-- Multiplying prompt movement by answer recurrence confounds a change of
-  wording with a change of task. Keep the signed recurrence difference
-  and both operands so the reader can distinguish the two.
+- Prompt movement times answer recurrence alone cannot distinguish a
+  continued response to the earlier request from a generic repeated answer.
 - A maximum over two earlier replies hides which reply the prompt and
   draft both resemble. Examine each interval separately and use the
   same reference for both comparisons. Never combine the strongest
@@ -325,8 +401,8 @@ The [continuous controller](../echo_collapse/continuous.py) returns it under
 | `inputs` | Available operands from the 21 eligible signals plus two similarities to the previous delivered reply. Both reuse existing embeddings. |
 | `sample_counts` | Counts of sampled units under `prompt` and `reply`, up to four and six respectively. |
 | `comparisons` | 14 differences keyed by input names joined by ` - `. Signed prompt return uses `prompt_similarity_prev1 - prompt_final_reply_prev1_similarity`. |
-| `interactions` | Four experimental products in [0, 1]. A missing operand yields `null`. |
-| `interaction_version` | Version 2 adds the two coverage–density products. Older version 4 profiles with no interaction version retain their original two products. |
+| `interactions` | Six products in [0, 1] and signed movement alignment in [−1, 1]. A missing operand yields `null`. |
+| `interaction_version` | Version 3 adds persistence, return-sensitive recurrence and movement alignment. Version 2 added the two coverage–density products. Older version 4 profiles with no interaction version retain their original two products. |
 | `missing` | Unavailable input names and unmet sampling requirements, including `two_prompt_units` and `two_reply_units`. |
 | `status` | `measured` for complete inputs and sampling, `partial` for incomplete profiles with a comparison, `insufficient_evidence` when no comparison is available. |
 | `version`, `adequacy` | The profile and the assessment have independent version numbers. |
@@ -341,7 +417,7 @@ clipped zero or backfill missing interaction values on older cards.
 For [optional correction](ARCHITECTURE.md#3-optional-correction), compare
 `changes` and `interaction_changes` separately. A difference is unavailable
 if either side is missing. The correction instruction receives the measured
-profile without the assessment or experimental products. Local hash vectors
+profile without the assessment or experimental interactions. Local hash vectors
 support plumbing tests only.
 
 ## Automated adequacy

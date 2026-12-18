@@ -8,7 +8,7 @@ mathematics. Decide when to flag a possible issue separately.
 These eight questions are design candidates. They can overlap. They are
 neither eight required scores nor eight types of failure. The [version 4
 profile](DIAGNOSTICS.md#reading-the-running-profile) provides 14 intermediate
-differences and four experimental products. The running adequacy rule still
+differences and seven experimental interactions. The running adequacy rule still
 uses selected measurements and differences directly.
 
 ## Reading the inventory
@@ -42,6 +42,24 @@ should be strongest in the first pairing. A shared template can make two
 different procedures look alike. Similarity alone cannot establish that
 the assistant ignored a change.
 
+The [persistence reading](DIAGNOSTICS.md#persistence-across-a-change-of-request)
+asks a narrower question. Does the repeated draft also resemble the old
+request more than the new one? A repeated answer unrelated to either
+request scores zero here. Inspect answer similarity separately.
+
+**Movement in the same direction.** When both texts change, does the
+change in the answer point along the change in the request? Compare the
+two movements from the previous exchange to the current one. Stronger
+parallel movement raises the signed value. Opposing movement lowers it.
+Holding either side fixed gives zero. This is distinct from persistence.
+An answer can change completely and still move in the wrong direction.
+
+For a request that changes from installation to billing, compare a billing
+answer, a repeated installation guide and an unrelated recipe. The recipe
+and billing prompt both leave installation behind. That shared departure
+can yield positive [movement alignment](DIAGNOSTICS.md#movement-alignment)
+without contact at the destination. Read current contact alongside it.
+
 ### 2. Recurring requests and answers with weak contact
 
 **Question.** Do the user and assistant each repeat themselves while the
@@ -62,6 +80,13 @@ Calling it “unaddressed reassertion” would require evidence that the user
 is reasserting the request. Signed prompt return can help distinguish
 returning to the question from following up on the answer. It cannot
 establish intent. Unlike question 1, this pattern requires similar prompts.
+
+The [return-sensitive variant](DIAGNOSTICS.md#recurrence-with-prompt-return)
+gives less weight to prompts that also resemble the delivered reply.
+Contrast asking again for a delivery date with asking about the shipping
+policy just described. Keep the same policy answer in both examples.
+Both the original reading and the variant share most of their inputs.
+Compare them as alternatives, never independent votes.
 
 ### 3. Shared reference to an earlier answer
 
