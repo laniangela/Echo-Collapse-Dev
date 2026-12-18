@@ -37,6 +37,14 @@ judgments also stay out of the continuous calculations.
 
 ### 2. Diagnostics
 
+The [semantic inventory](SEMANTIC_INVENTORY.md) defines the relationships
+that guide formula design. Version 4 exposes 14 signed differences as
+intermediate mathematical components. A diagnostic can combine components
+and measurements when their joint behavior answers a distinct question.
+Four such interactions are experimental. The current adequacy rule still
+reads selected components and measurements directly. Thresholds enter
+only at assessment.
+
 Preserve the direction, magnitude, operands, time interval and availability
 of each [relationship](DIAGNOSTICS.md). Record the formula version so a
 reviewer can reproduce the comparison. Multiple relationships can coexist
@@ -122,7 +130,7 @@ signals have no influence on the comparisons or reply.
 
 `ECController.controller()` returns `profile` in place of routing and
 grouped evidence fields. Clients should read `profile.comparisons` by
-operand name. The two experimental products stay separate in
+operand name. The four experimental products stay separate in
 `profile.interactions`. They reuse existing vectors and never enter the
 adequacy rule. The gateway retains neutral routing headers for compatibility.
 

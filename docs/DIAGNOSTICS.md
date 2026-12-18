@@ -5,13 +5,18 @@ previous answer more than the current request resembles the previous request.
 That can be useful when the user asks for repetition. The same pattern can
 leave a request for the next step unanswered.
 
-**Version 4** reports 14 signed differences, two experimental interactions
+**Version 4** reports 14 signed differences, four experimental interactions
 and the counts of sampled prompt and reply units. Read the [API guide](#reading-the-running-profile)
 for field names and migration from version 3. The experimental products
 are visible in the console and saved for comparison. They have no influence
 on [adequacy](#automated-adequacy), redrafting or human review labels.
 
 ## Design principles
+
+Begin with the [semantic inventory](SEMANTIC_INVENTORY.md). Its examples
+specify what each proposed diagnostic must distinguish. The 14 signed
+differences below are intermediate components. Keep them visible even
+when testing a combined formula.
 
 1. State the question before selecting operands. Name the texts compared,
    which turn they came from and whether the user received them.
@@ -183,6 +188,56 @@ of examples than its components. The [original study](FACTOR_FINDINGS.md)
 did not validate these products. Keep their operands visible and test
 each against the simpler comparison before adopting it.
 
+### Coverage and density together
+
+Consider a request for installation instructions and a price. A reply
+can stay focused on installation and omit the price. A different reply
+can address both and add unrelated paragraphs. A single average of
+coverage and density can give both replies the same score.
+
+Use the same sampled sentence matches for both directions. K is the
+strongest match, V is mean request coverage and L is mean reply density.
+All three are bounded between zero and one. Read the two values together.
+
+| Question | Profile key | Calculation |
+|---|---|---|
+| How uneven is coverage when the draft stays close to the request? | `density_weighted_coverage_gap` | `L × max(0, K − V)` |
+| How uneven is density when the draft covers the request broadly? | `coverage_weighted_density_gap` | `V × max(0, K − L)` |
+
+Subtracting the mean from the peak measures the average shortfall on
+one side. Multiplying by the opposite mean gives more weight to cases
+where contact on that other side remains strong. At a fixed coverage
+gap, halving density halves the first score. The reverse applies to the
+second. The maximum with zero guards against rounding error because the
+mean cannot exceed the peak. Neither calculation needs a decision threshold.
+
+| Controlled matches | K | V | L | Request gap weighted by density | Reply gap weighted by coverage |
+|---|---:|---:|---:|---:|---:|
+| Both reply units match only the same one of two request units | 1 | 0.5 | 1 | 0.5 | 0 |
+| Both request units match only the same one of two reply units | 1 | 1 | 0.5 | 0 | 0.5 |
+| One matching pair and an unmatched unit on each side | 1 | 0.5 | 0.5 | 0.25 | 0.25 |
+| Every unit has a perfect match | 1 | 1 | 1 | 0 | 0 |
+| No units match | 0 | 0 | 0 | 0 | 0 |
+
+The first score requires at least two sampled prompt units and one
+reply unit. The second requires at least two reply units and one prompt
+unit. A single unit on the weighting side makes that weight equal to K.
+Missing samples or operands yield `null` for the affected direction.
+Compare like sample counts. Longer drafts offer more opportunities
+for a strong match.
+
+**Limits.** The two products share the same evidence. Their difference
+simplifies to `K × (L − V)` for valid operands. Collapsing them to that
+difference loses the distinction between two moderate gaps and two zeros.
+Always inspect K, V and L. A low pair can reflect weak contact throughout.
+A background sentence can legitimately go unanswered and extra detail can
+be essential. Neither product establishes a defect.
+
+Compare the first product with the raw coverage gap and the whole-text
+weighting below. Compare the second with the raw density gap. Hold review
+volume and sample counts comparable. Retain a product for decisions only
+if it helps identify the intended pattern on independent conversations.
+
 ### Does uneven coverage occur inside a closely related reply?
 
 **Weighted coverage gap** (`weighted_coverage_gap`). For a multi-unit prompt use `clip(C) × K × (K − V)`,
@@ -270,7 +325,8 @@ The [continuous controller](../echo_collapse/continuous.py) returns it under
 | `inputs` | Available operands from the 21 eligible signals plus two similarities to the previous delivered reply. Both reuse existing embeddings. |
 | `sample_counts` | Counts of sampled units under `prompt` and `reply`, up to four and six respectively. |
 | `comparisons` | 14 differences keyed by input names joined by ` - `. Signed prompt return uses `prompt_similarity_prev1 - prompt_final_reply_prev1_similarity`. |
-| `interactions` | Two experimental products in [0, 1]. A missing operand yields `null`. |
+| `interactions` | Four experimental products in [0, 1]. A missing operand yields `null`. |
+| `interaction_version` | Version 2 adds the two coverage–density products. Older version 4 profiles with no interaction version retain their original two products. |
 | `missing` | Unavailable input names and unmet sampling requirements, including `two_prompt_units` and `two_reply_units`. |
 | `status` | `measured` for complete inputs and sampling, `partial` for incomplete profiles with a comparison, `insufficient_evidence` when no comparison is available. |
 | `version`, `adequacy` | The profile and the assessment have independent version numbers. |
