@@ -1,100 +1,292 @@
 # Continuous diagnostics
 
-A diagnostic profile describes relationships between the current prompt,
-the draft and earlier exchanges. Each value answers a specific question.
-Several relationships can matter at once. Their interpretation depends on
-what the user asked for.
+A diagnostic measures a relationship. For example, a draft may resemble the
+previous answer more than the current request resembles the previous request.
+That can be useful when the user asks for repetition. The same pattern can
+leave a request for the next step unanswered.
 
-## Example
+**Version 4** reports 14 signed differences, two experimental interactions
+and the counts of sampled prompt and reply units. Read the [API guide](#reading-the-running-profile)
+for field names and migration from version 3. The experimental products
+are visible in the console and saved for comparison. They have no influence
+on [adequacy](#automated-adequacy), redrafting or human review labels.
 
-Suppose a draft has cosine similarity 0.81 to the previous request and
-0.42 to the current request. The draft resembles the prior draft at 0.87,
-while the two requests resemble each other at 0.36.
+## Design principles
 
-| Calculation | Result | Observation |
-| --- | ---: | --- |
-| 0.81 − 0.42 | +0.39 | The draft is closer to the previous request. |
-| 0.87 − 0.36 | +0.51 | The drafts are more similar to one another than the prompts are. |
+1. State the question before selecting operands. Name the texts compared,
+   which turn they came from and whether the user received them.
+2. Preserve the operands. A difference of 0.20 can mean 0.90 versus 0.70
+   or 0.25 versus 0.05. Subtraction gives direction and relative magnitude
+   on a shared scale. It cannot establish absolute closeness.
+3. Use a product only when the question requires joint presence. On
+   [0, 1], each factor attenuates the others and a zero suppresses the
+   entire score. Correlated inputs can amplify the same observation.
+   A product has no probability interpretation here.
+4. Keep thresholds downstream. A threshold can flag a relationship for
+   assessment. Whether it matters depends on the request, competing
+   evidence and missing context. No formula below triggers intervention.
 
-A reviewer or model can use both observations together. If the previous
-answer was “Open Settings,” repeating that answer may be helpful after
-“Can you repeat the first step?” It may leave “Settings is open. Which
-menu next?” unanswered. The numbers alone cannot settle the question.
+The [paper findings](FACTOR_FINDINGS.md) motivate questions about sentence
+alignment, prompt return and answer recurrence. They establish neither
+weights nor decision boundaries. The 13 prototype-dependent signals, authored
+word lists and model judgments stay outside these calculations.
 
-## Reading the profile
+## How to read an exchange
 
-The [signal reference](SIGNALS.md) defines the operands and their sampling.
-The [continuous controller](../echo_collapse/continuous.py) exposes a flat
-profile under `before` and, for a changed and measured candidate, `after`.
-Each comparison key is the signal name or an ordered expression such as
-`original_reply_similarity_prev1 - prompt_similarity_prev1`. The host can
-inspect these values without selecting a category.
+Let `S(x,y)` mean cosine similarity in a common semantic embedding space.
+Use `P` for the current prompt and `D` for the draft being measured. Index
+`i` is 1 or 2 turns back. Keep these intervals separate. An apparent
+departure from the last request can be a return to the one before it.
 
-The console, gateway turn engine and `ECController` use the same
-[version 3 formulas](../echo_collapse/diagnostics.py) under `profile`.
-The short labels below describe the calculations. The API keys use the
-full operands in the order shown.
+| Symbol | Texts or summary | Profile input |
+|---|---|---|
+| C | S(P,D) | `cosine_user_reply` |
+| Uᵢ | S(P,Pᵢ) | `prompt_similarity_prevN` |
+| Tᵢ | S(D,Pᵢ) | `original_reply_continuity_with_prompt_prevN` |
+| Rᵢ | S(D,Hᵢ) | `original_reply_similarity_prevN` |
+| Bᵢ | S(P,Hᵢ) | `reply_prompt_dependency_prevN` |
+| Aᵢ | S(Pᵢ,Fᵢ) | `prompt_prevN_final_reply_prevN_continuity` |
+| U₁₂ | S(P₁,P₂) | `prompt_recurrence_between_prev1_prev2` |
+| R₁₂ | S(F₁,F₂) | `final_reply_recurrence_between_prev1_prev2` |
+| S(P,F₁) | Current prompt against the previous delivered reply | `prompt_final_reply_prev1_similarity` |
+| S(D,F₁) | Current draft against the previous delivered reply | `draft_final_reply_prev1_similarity` |
+| J | Clipped prompt return | `prompt_return_after_reply_score` |
+| W | Shared tokens divided by all distinct tokens | `token_overlap` |
+| K, V, L | Peak match, mean prompt coverage, mean draft density | `sentence_alignment_{contact,coverage,density}_score` |
+| O, M, E | Prompt similarity to successive sampled blocks | `prompt_original_reply_{opening,middle,ending}_continuity` |
 
-For signed differences, a positive value means the first operand is larger.
-Zero means equality. Differences of signed cosines range from −2 to 2.
-Magnitude alone establishes neither statistical significance nor the
-probability of an error.
+Replace N with the same index throughout each input name. See
+[SIGNALS.md](SIGNALS.md) for sampling and [metrics.py](../echo_collapse/metrics.py)
+for the calculations. Raw cosines lie in [−1, 1]. Sentence and block
+similarities are clipped to [0, 1]. Token overlap has a different scale
+and meaning from cosine similarity. Subtracting one from the other would
+lack a common unit of interpretation.
 
-### Across turns
+**History matters.** Fᵢ is the reply delivered to the user. Hᵢ is the
+available reference for draft comparisons. The console uses earlier drafts.
+The gateway seeds history from supplied assistant messages. The continuous
+controller leaves unknown drafts missing. Mentioning an earlier answer
+the user saw requires Fᵢ. Only substitute Hᵢ when its identity with Fᵢ is
+known. Missing turns retain their place.
 
-Substitute 1 and 2 separately for `N` in each formula. These suffixes
-identify the one-turn and two-turn intervals. Opposite signs can reveal a return to
-an earlier topic that averaging would obscure.
+## How version 4 treats the 17 previous entries
 
-| Question | Formula |
-| --- | --- |
-| Which request does the draft resemble more? | `original_reply_continuity_with_prompt_prevN` − `cosine_user_reply` |
-| How does repetition of answers compare with repetition of requests? | `original_reply_similarity_prevN` − `prompt_similarity_prevN` |
-| Does the current prompt resemble a prior answer more than the current draft? | `reply_prompt_dependency_prevN` − `cosine_user_reply` |
+The first column identifies the version 3 expression. Each row gives the
+version 4 treatment. A retained difference has a neutral midpoint of zero.
+Larger positive values favor the first operand and larger negative values
+favor the second. The magnitude tells how far apart the operands are.
 
-### Across completed exchanges and the current draft
+### Which exchange does the draft resemble?
 
-| Field | Formula | Interpretation |
-| --- | --- | --- |
-| `previous_recurrence_gap` | `final_reply_recurrence_between_prev1_prev2` − `prompt_recurrence_between_prev1_prev2` | A positive value means the last two delivered answers resembled one another more than their prompts did. |
-| `previous_contact_change` | `prompt_prev1_final_reply_prev1_continuity` − `prompt_prev2_final_reply_prev2_continuity` | Positive means prompt–answer similarity rose between completed exchanges. |
-| `draft_contact_change` | `cosine_user_reply` − `prompt_prev1_final_reply_prev1_continuity` | Compare the current draft with the most recent completed exchange. A revision may change this value. |
-| `prompt_return` | `prompt_return_after_reply_score` | The signal already measures relative return to the previous prompt. Clipping hides negative differences. |
+| Expression | Entries | Decision and meaning | Limit |
+|---|---:|---|---|
+| Tᵢ − C | 2 | **Keep.** Hold the draft fixed and change the prompt. Positive values favor the older request. | Related requests can both fit the draft. |
+| Bᵢ − C | 2 | **Keep.** Hold the prompt fixed and change the answer reference. Positive values favor the earlier reference. | A follow-up can quote an earlier answer while asking for new information. |
+| Rᵢ − Uᵢ | 2 | **Keep.** Compare recurrence over the same interval. Positive values mean the drafts resemble each other more than the prompts do. | A repeated format can raise similarity even when the substance changes. |
 
-### Within the draft
+The first two comparisons answer different questions despite sharing C.
+For example, T₁ = 0.81, B₁ = 0.30 and C = 0.42 give +0.39 and −0.12.
+The draft is closer to the earlier prompt, yet the current prompt is
+closer to the new draft than to the earlier draft. Preserve both signs.
+Averaging would hide which pairing changed.
 
-| Field | Formula | Interpretation |
-| --- | --- | --- |
-| `coverage_gap` | `sentence_alignment_contact_score` − `sentence_alignment_coverage_score` | How far the strongest match exceeds average coverage across prompt units. Requires at least two prompt units. |
-| `density_gap` | `sentence_alignment_contact_score` − `sentence_alignment_density_score` | How far the strongest match exceeds average contact across draft units. |
-| `opening_to_middle` | `prompt_original_reply_opening_continuity` − `prompt_original_reply_middle_continuity` | Positive means contact declined in the middle. |
-| `middle_to_end` | `prompt_original_reply_middle_continuity` − `prompt_original_reply_ending_continuity` | Negative means contact recovered toward the end. |
-| `opening_to_end` | `prompt_original_reply_opening_continuity` − `prompt_original_reply_ending_continuity` | Net decline across the sampled reply. |
+### What happened before the current draft?
 
-Sentence gaps range from 0 to 1. Regional differences range from −1 to 1.
-For regional values 0.75, 0.25 and 0.75, the two segments yield +0.50 and
-−0.50. The overall difference is zero. It equals the sum of the segments,
-so counting all three as independent observations would duplicate evidence.
+| Expression | Entries | Decision and meaning | Limit |
+|---|---:|---|---|
+| R₁₂ − U₁₂ | 1 | **Keep as context.** Compare recurrence across the last two completed exchanges using delivered answers. | It stays fixed when the current draft changes. |
+| A₁ − A₂ | 1 | **Keep as context.** Measure the change in prompt–reply contact across completed exchanges. | The tasks may differ in how much vocabulary or meaning an answer should share. |
+| C − A₁ | 1 | **Keep.** Compare contact in the draft with contact in the latest completed exchange. | A precise short answer can have lower similarity than a long explanation. |
+| J | 1 | **Replace the one-sided reading** with signed prompt return below. Preserve the paper input for reproducibility. | A clipped zero merges equality with greater similarity to the reply. |
 
-### Whole-turn measurements
+The two contact differences form a sequence. Their sum is C − A₂.
+Recording that sum as a third independent observation would duplicate
+the same change. Historical values must never decide between two drafts
+on their own.
 
-The profile also reports `semantic_contact` from `cosine_user_reply` and
-`token_overlap` directly. These measure semantic proximity and shared
-vocabulary on different scales. Either can be high when the draft disputes
-the user's claim.
+**Signed prompt return.** Does the current prompt resemble the
+previous request or the delivered answer more? Use `U₁ − S(P,F₁)` in [−2, 2].
+The current prompt stays fixed. A positive value favors the previous prompt,
+a negative value favors the answer, and zero means equal similarity. With
+U₁ = 0.60, answer similarities 0.60 and 0.85 both give J = 0 under the
+usual delivered-reply calculation. The signed results are 0 and −0.25.
+Neither direction establishes that the user is correcting the assistant.
 
-## Missing values and interpretation
+The live J calculation clips the difference to [0, 1] and can use a fallback
+reference as described in [SIGNALS.md](SIGNALS.md). The signed result cannot
+be reconstructed from J alone. Version 4 uses the previous delivered vector
+directly. A missing vector gives `null`, even when a draft is available.
 
-Each API entry records `inputs`, `comparisons`, `missing`, `status` and
-`version`. An unavailable comparison is `null`. A missing ending still
-allows the opening-to-middle comparison. The status describes availability
-only. It is `measured` when all comparisons are available, `partial` when
-some are available and `insufficient_evidence` when none are available.
+### How evenly does the draft engage with the request?
 
-Check absolute values alongside differences. A large gap can arise even
-when both texts have low similarity. Preserve the interval, operands and
-missing values when presenting the evidence for [optional correction](ARCHITECTURE.md#3-optional-correction).
-No automatic trigger, aggregate score or acceptance cutoff has been selected.
+For each sampled prompt unit, find its strongest match anywhere in the
+sampled draft. V averages these matches. Reverse the search to obtain L.
+K is the strongest match anywhere in the matrix. Equal weighting describes
+the sampled units without assuming which requirement matters most.
+
+| Expression | Entries | Decision and meaning | Limit |
+|---|---:|---|---|
+| K − V | 1 | **Keep** for two or more prompt units. This is the mean shortfall of each prompt unit’s best match from the peak. | A large gap cannot identify an omitted requirement. An example or preamble can have weak contact. |
+| K − L | 1 | **Revise availability.** Use two or more draft units. This is the mean shortfall of each draft unit’s best match from the peak. | Extra explanation, caveats or code can be useful despite low contact. |
+
+Both gaps are nonnegative. With n units on the averaged side, at least
+one best match equals K, so the gap is at most `K × (1 − 1/n)`.
+An intermediate gap can reflect a single weak unit or several moderately
+weak ones. A zero can mean uniformly strong or uniformly weak contact.
+Preserve K and sample counts when comparing replies of different lengths.
+
+For two prompt units with best matches 1 and 0 against a single draft
+unit, K = 1, V = 0.5 and L = 1. Coverage gap is 0.5. Density gap is
+mechanically zero in version 3. Version 4 reports it as unavailable
+because one draft unit cannot reveal variation. The sampled counts are
+available in `profile.sample_counts`.
+
+### How does contact change within the draft?
+
+O, M and E use the same sampled prompt and different draft blocks. They
+measure changes in topical proximity. A switch from introduction to worked
+example can lower proximity while improving the answer.
+
+| Expression | Entries | Decision and meaning | Limit |
+|---|---:|---|---|
+| O − M | 1 | **Keep.** Positive values indicate lower contact in the second block. | For a short reply this block may already contain the conclusion. |
+| M − E | 1 | **Keep.** Negative values indicate recovery in the last block relative to the middle. | Recovery can result from restating the prompt. |
+| O − E | 1 | **Derive on demand** as (O − M) + (M − E) when all blocks exist. | A net zero can hide a dip. With only the endpoints available, compare them directly and leave the path unknown. |
+
+Block differences range from −1 to 1. Keep the adjacent values separate.
+Consider two drafts with the same opening.
+
+| O, M, E | O − M | M − E | O − E | Opening weighted decline |
+|---|---:|---:|---:|---:|
+| 0.75, 0.25, 0.75 | +0.50 | −0.50 | 0 | 0.1875 |
+| 0.75, 0.50, 0.50 | +0.25 | 0 | +0.25 | 0.1875 |
+
+The alternative `O × max(0, O − (M + E)/2)` weights a fall by opening
+strength. It gives both drafts the same score because averaging erases
+the order of the later blocks. **Reject it as a replacement** for the
+directional pair. An absent block supplies no evidence of a decline.
+
+### Which readings need no further calculation?
+
+| Expression | Entries | Decision and meaning | Limit |
+|---|---:|---|---|
+| C | 1 | **Keep as an input.** Higher cosine means greater overall semantic proximity. | The draft can echo the request without answering it. |
+| W | 1 | **Keep as an input.** Zero means no shared tokens for nonempty sets. One means identical token sets. | A paraphrase may share little wording. Negation can reverse a claim while preserving nearly all tokens. |
+
+Version 4 keeps both readings in `profile.inputs`.
+Reprinting them in a comparison list creates no additional evidence.
+
+## Experimental interactions
+
+These hypotheses ask whether a conjunction gives a more useful ordering
+of examples than its components. The [original study](FACTOR_FINDINGS.md)
+did not validate these products. Keep their operands visible and test
+each against the simpler comparison before adopting it.
+
+### Does uneven coverage occur inside a closely related reply?
+
+**Weighted coverage gap** (`weighted_coverage_gap`). For a multi-unit prompt use `clip(C) × K × (K − V)`,
+where `clip(x) = min(1, max(0, x))`. The gap measures unevenness. K gives
+more weight to a strong local match. Clipped C emphasizes drafts that
+also resemble the request as a whole. Clipping discards negative direction,
+so retain the original signed C. All factors are bounded and nonnegative.
+
+| K | V | C | Gap | K × gap | Full product |
+|---:|---:|---:|---:|---:|---:|
+| 0.85 | 0.60 | 0.80 | 0.25 | 0.2125 | 0.17000 |
+| 0.45 | 0.20 | 0.30 | 0.25 | 0.1125 | 0.03375 |
+
+Higher scores emphasize selective contact within an otherwise related
+draft. A middle score has several possible explanations. A low score
+can arise from uniformly poor contact. K already constrains the gap, so
+multiplying by K may overweight one strong match. Compare all three
+columns on the same examples and retain the simplest useful expression.
+
+### When the request recurs, does the answer recur too?
+
+**Recurrence with weak contact** (`recurrence_with_weak_contact`). Compare the pair `(U₁, S(D,F₁))` alongside `(A₁, C)`.
+The first pair shows whether both texts recur. The second shows how closely
+each answer matches its own request. This separates repeated answers to
+similar prompts from repeated answers after a change of topic.
+
+The experimental summary for joint recurrence with weak contact is
+
+```text
+clip(U₁) × clip(S(D,F₁)) × (1 − clip(A₁)) × (1 − clip(C))
+```
+
+The recurrence factors require both prompts and both answers to resemble
+their counterparts for a large product. The complements reduce the score
+when either exchange has strong contact. Each complement measures a lack
+of positive cosine similarity. It cannot establish a lack of understanding.
+With both recurrences at 0.8, two contact values of 0.2 yield 0.4096.
+Raising current contact to 0.8 lowers the result to 0.1024. A zero can
+arise from any single zero factor. A repeated short answer can be correct.
+
+This bounded variant uses four factors. A further factor `1 − clip(S(P,F₁))`
+would restrict the question to prompts that also resemble the previous
+answer less. Test its incremental contribution separately. Neither variant
+establishes intent to reassert a request. Use delivered replies throughout.
+If F₁ differs from H₁, version 3 R₁ alone cannot supply the required value.
+
+### Alternatives to leave out
+
+- Multiplying prompt movement by answer recurrence confounds a change of
+  wording with a change of task. Keep the signed recurrence difference
+  and both operands so the reader can distinguish the two.
+- A maximum over two earlier replies hides which reply the prompt and
+  draft both resemble. Examine each interval separately and use the
+  same reference for both comparisons. Never combine the strongest
+  prompt match at one interval with the strongest draft match at another.
+- A historical recurrence gap and the present recurrence gap can describe
+  persistence across exchanges. A product that also assumes an earlier
+  topic shift still matters now adds an unverified condition. Keep the
+  time sequence until that condition has independent support.
+
+## Validation before using interactions for decisions
+
+- Check the worked examples, reversed signs, ties, unavailable references
+  and single-unit cases. Hold the text fixed and vary all prototype scores.
+  The diagnostic values must remain identical.
+- Compare a requested repetition with an unwanted repeat, a brief correct
+  reply with an unrelated reply, and a recovered ending with a sustained
+  decline. Record where the measurements cannot distinguish the cases.
+- Have reviewers judge coverage and conversational progress independently
+  of the scores. Compare candidate rankings at equal review volume on
+  held-out conversations. Report missed cases, false alarms and missing
+  measurements by sample count. Reject added complexity that gives no
+  reproducible advantage over the simpler operands.
+- Version any changed keys or missing-value rules. Keep older profiles
+  readable. Evaluate thresholds separately after choosing the formulas.
+
+## Reading the running profile
+
+The console, gateway turn engine and `ECController` use [the same profile](../echo_collapse/diagnostics.py).
+The [continuous controller](../echo_collapse/continuous.py) returns it under
+`before` and, for a changed and remeasured candidate, `after`.
+
+| Version 4 field | Meaning |
+|---|---|
+| `inputs` | Available operands from the 21 eligible signals plus two similarities to the previous delivered reply. Both reuse existing embeddings. |
+| `sample_counts` | Counts of sampled units under `prompt` and `reply`, up to four and six respectively. |
+| `comparisons` | 14 differences keyed by input names joined by ` - `. Signed prompt return uses `prompt_similarity_prev1 - prompt_final_reply_prev1_similarity`. |
+| `interactions` | Two experimental products in [0, 1]. A missing operand yields `null`. |
+| `missing` | Unavailable input names and unmet sampling requirements, including `two_prompt_units` and `two_reply_units`. |
+| `status` | `measured` for complete inputs and sampling, `partial` for incomplete profiles with a comparison, `insufficient_evidence` when no comparison is available. |
+| `version`, `adequacy` | The profile and the assessment have independent version numbers. |
+
+**Reading older records.** Review cards preserve the profile that was
+recorded. Version 3 has 17 entries under `comparisons`. For version 4 read
+`cosine_user_reply`, `token_overlap` and `prompt_return_after_reply_score`
+from `inputs`. Use `opening_to_end(profile)` from `echo_collapse.diagnostics`
+for the net block difference. Never infer a negative signed return from a
+clipped zero or backfill missing interaction values on older cards.
+
+For [optional correction](ARCHITECTURE.md#3-optional-correction), compare
+`changes` and `interaction_changes` separately. A difference is unavailable
+if either side is missing. The correction instruction receives the measured
+profile without the assessment or experimental products. Local hash vectors
+support plumbing tests only.
 
 ## Automated adequacy
 

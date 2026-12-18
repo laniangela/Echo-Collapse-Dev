@@ -67,7 +67,7 @@ whether further action is warranted.
 
 When the host requests a redraft, send the current request, relevant
 conversation context, original draft and measured relationships together.
-The controller excludes the estimate and its explanation from the model input.
+The controller excludes the assessment and experimental products from the model input.
 It calls `chat_json` with one [general instruction](../echo_collapse/continuous.py)
 and a single reply field. It passes the numeric profile separately from
 the conversation. The prompt includes no route labels, category-specific
@@ -87,7 +87,7 @@ two similarities cannot establish that the answer improved. Keep the draft
 available when the evidence is inconclusive.
 
 The result exposes `original_reply`, `candidate`, `reply`, `before`, `after`,
-`changes` and `decision`. Each change is the revised comparison minus its
+`changes`, `interaction_changes` and `decision`. Each change is the revised value minus its
 original value, or `None` if either side is missing. The default client
 disables cross-turn embedding caching and fallback to another embedding
 model. A host supplying a custom client must keep the embedding space fixed.
@@ -117,12 +117,14 @@ With EC enabled, the console calls `Session.one_turn`, then
 `_one_turn_with_options` and `run_turn_sync`. The engine generates a draft
 once or uses the supplied draft. It computes 34 measurements and passes
 eligible inputs to the [shared comparison code](../echo_collapse/diagnostics.py).
-The console displays and saves the flat `profile`. The 13 observation
+The console displays and saves the version 4 `profile`. The 13 observation
 signals have no influence on the comparisons or reply.
 
 `ECController.controller()` returns `profile` in place of routing and
 grouped evidence fields. Clients should read `profile.comparisons` by
-operand name. The gateway retains neutral routing headers for compatibility.
+operand name. The two experimental products stay separate in
+`profile.interactions`. They reuse existing vectors and never enter the
+adequacy rule. The gateway retains neutral routing headers for compatibility.
 
 ## Review history
 

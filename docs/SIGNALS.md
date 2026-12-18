@@ -24,6 +24,12 @@ classes. All nine embedding comparisons are conversation-derived. Several
 measurements share operands. Counting each as independent evidence would
 overstate support. Only conversation-derived inputs enter the continuous profile.
 
+Version 4 also records two profile-only operands computed from existing
+vectors, `prompt_final_reply_prev1_similarity` = S(P,F1) and
+`draft_final_reply_prev1_similarity` = S(D,F1). The paper and embedding
+signal exports remain at 25 and nine fields. Both operands require a
+delivered reference, even if an earlier draft vector is present.
+
 ## Reading the formulas
 
 - `P` is the current user prompt and `D` the original draft before correction.

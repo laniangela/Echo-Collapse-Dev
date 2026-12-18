@@ -44,6 +44,7 @@ review = ContinuousController().review(
 )
 print(review["decision"], review["candidate"])
 print(review["before"], review["after"], review["changes"])
+print(review["interaction_changes"])
 ```
 
 - Omit `reconsider=True` to measure only. Supplying `system` preserves host
@@ -132,8 +133,9 @@ may show the framework Python. Check loaded extensions with
 
 1. Open [the console](http://127.0.0.1:8000/). A 200 confirms page rendering.
 2. With EC enabled, send a synthetic prompt such as `EC smoke 123`. Check
-   for a new assistant reply and a `profile` with 17 comparisons. Missing
-   comparisons appear as `null`.
+   for a new assistant reply and a version 4 `profile` with 14 comparisons,
+   sample counts and two [experimental interactions](docs/DIAGNOSTICS.md#experimental-interactions).
+   Missing values appear as `null`. The interactions have no effect on adequacy.
    The form posts `user_input` to `/send`. This handler can render an error
    or cancellation with HTTP 200, so inspect the response body.
 3. Confirm that `paper_signals` has 25 keys and `embedding_signals` has nine.
