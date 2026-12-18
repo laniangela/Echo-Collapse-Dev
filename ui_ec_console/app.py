@@ -2276,7 +2276,7 @@ async def send(request: Request, user_input: str = Form(...)):
         return templates.TemplateResponse("index.html", {
             "request": request,
             "messages": SESSION.memory.as_messages_with_meta(),   # show final form only
-            "assessment": (console_view.get("profile") or {}).get("adequacy"),
+            "profile": console_view.get("profile"),
             "json_block": json.dumps(console_view, ensure_ascii=False, indent=2, default=str),
             "intervening": pretty.get("intervening", False),
             "ec_bypass": SESSION.bypass_ec,

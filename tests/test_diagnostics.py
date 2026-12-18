@@ -228,3 +228,26 @@ def test_net_change_can_be_derived_even_if_middle_missing():
                                       prompt_original_reply_ending_continuity=.75))
         assert opening_to_end(row) == 0
     assert opening_to_end(continuous_profile({})) is None
+
+
+def test_old_and_new_review_cards_keep_their_own_formulas(monkeypatch):
+    import json
+    from fastapi.testclient import TestClient
+    from ui_ec_console import app
+
+    monkeypatch.setattr(app, "SESSION", app.Session())
+    with TestClient(app.app) as client:
+        page = client.post("/send", data={"user_input": "Open the sound menu. Choose an alert."})
+        assert "Experimental relationships" in page.text
+        record = client.get("/review/next").json()
+        assert record["profile"]["version"] == 4
+        assert record["profile"]["sample_counts"]["prompt"] == 2
+        assert record["profile"]["interactions"]["recurrence_with_weak_contact"] is None
+        legacy = dict(record, id="previous-profile", review_card_id="previous-profile",
+                      profile={"version": 3, "comparisons": {"prompt_return_after_reply_score": 0}})
+        with app.ANNOTATIONS_PATH.open("a") as log:
+            log.write(json.dumps(legacy) + "\n")
+        for card in (record, legacy):
+            saved = client.get("/review/card", params={"id": card["id"]}).json()
+            assert saved["profile"] == card["profile"]
+        assert client.get("/review/calibrate-report").status_code == 200

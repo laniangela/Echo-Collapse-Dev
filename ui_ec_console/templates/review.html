@@ -1810,17 +1810,23 @@
       }
 
       if (continuousReview) {
-        const heading = document.createElement('div');
-        heading.className = 'advanced-group-label';
-        heading.style.flexBasis = '100%';
-        heading.textContent = 'Continuous comparisons';
-        allSignalsRow.appendChild(heading);
-        Object.entries(data.profile.comparisons).forEach(([name, value]) => {
-          const chip = document.createElement('span');
-          chip.className = 'sig-chip';
-          chip.textContent = name.replace(/_/g, ' ') + ' · ' + (value == null ? 'unavailable' : value.toFixed(3));
-          allSignalsRow.appendChild(chip);
-        });
+        for (const [title, values] of [
+          ['Continuous comparisons', data.profile.comparisons],
+          ['Experimental relationships', data.profile.interactions],
+        ]) {
+          if (!values) continue;
+          const heading = document.createElement('div');
+          heading.className = 'advanced-group-label';
+          heading.style.flexBasis = '100%';
+          heading.textContent = title;
+          allSignalsRow.appendChild(heading);
+          Object.entries(values).forEach(([name, value]) => {
+            const chip = document.createElement('span');
+            chip.className = 'sig-chip';
+            chip.textContent = name.replace(/_/g, ' ') + ' · ' + (value == null ? 'unavailable' : value.toFixed(3));
+            allSignalsRow.appendChild(chip);
+          });
+        }
       }
       const evidence = Object.entries(data.defect_evidence || {});
       if (evidence.length) {

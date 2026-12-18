@@ -48,6 +48,7 @@
         </div>
       </div>
       <div class="json">
+        {% set assessment = profile.adequacy if profile else none %}
         {% if assessment %}
         <section aria-label="Provisional adequacy">
           <strong>Provisional adequacy · {{ assessment.estimate | replace('_', ' ') | capitalize }}</strong>
@@ -58,6 +59,16 @@
             {% endif %}
           {% endfor %}
           {% for reason in assessment.uncertainty %}<p>{{ reason }}</p>{% endfor %}
+        </section>
+        {% endif %}
+        {% if profile and profile.interactions %}
+        <section aria-label="Experimental relationships">
+          <strong>Experimental relationships</strong>
+          <p>For comparison only. These scores do not affect adequacy.</p>
+          {% for key, value in profile.interactions.items() %}
+          <div>{{ key | replace('_', ' ') | capitalize }} · {{ 'unavailable' if value is none else '%.3f' | format(value) }}</div>
+          {% endfor %}
+          <p>Sampled units · {{ profile.sample_counts.prompt }} prompt · {{ profile.sample_counts.reply }} reply</p>
         </section>
         {% endif %}
         <pre class="pre">{{ json_block }}</pre>
