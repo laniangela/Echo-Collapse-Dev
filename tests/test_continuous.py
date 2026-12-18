@@ -159,6 +159,8 @@ def test_review_reuses_delivered_vectors_for_interactions_and_changes(model):
     assert review["after"]["interactions"]["recurrence_with_weak_contact"] == 0
     assert review["interaction_changes"] == {
         "weighted_coverage_gap": None, "recurrence_with_weak_contact": -1,
+        "prior_request_persistence": 0, "recurrence_with_prompt_return": -1,
+        "prompt_answer_movement_alignment": 0,
         "density_weighted_coverage_gap": None, "coverage_weighted_density_gap": None,
     }
     assert "interactions" not in json.loads(model.chat_json.call_args.kwargs["messages"][-1]["content"])

@@ -241,10 +241,11 @@ def test_old_and_new_review_cards_keep_their_own_formulas(monkeypatch):
         assert "Experimental relationships" in page.text
         record = client.get("/review/next").json()
         assert record["profile"]["version"] == 4
-        assert record["profile"]["interaction_version"] == 2
+        assert record["profile"]["interaction_version"] == 3
         assert "Density weighted coverage gap" in page.text
         assert "Coverage weighted density gap" in page.text
-        assert len(record["profile"]["interactions"]) == 4
+        assert len(record["profile"]["interactions"]) == 7
+        assert "Prompt answer movement alignment" in page.text
         assert record["profile"]["sample_counts"]["prompt"] == 2
         assert record["profile"]["interactions"]["recurrence_with_weak_contact"] is None
         legacy = dict(record, id="previous-profile", review_card_id="previous-profile",
@@ -255,10 +256,16 @@ def test_old_and_new_review_cards_keep_their_own_formulas(monkeypatch):
             key: record["profile"]["interactions"][key]
             for key in ("weighted_coverage_gap", "recurrence_with_weak_contact")
         }
+        second = dict(record, id="second-v4", review_card_id="second-v4", profile=dict(record["profile"]))
+        second["profile"]["interaction_version"] = 2
+        second["profile"]["interactions"] = {
+            **previous["profile"]["interactions"],
+            "coverage_weighted_density_gap": None, "density_weighted_coverage_gap": .3,
+        }
         with app.ANNOTATIONS_PATH.open("a") as log:
-            for card in (legacy, previous):
+            for card in (legacy, previous, second):
                 log.write(json.dumps(card) + "\n")
-        for card in (record, legacy, previous):
+        for card in (record, legacy, previous, second):
             saved = client.get("/review/card", params={"id": card["id"]}).json()
             assert saved["profile"] == card["profile"]
         assert client.get("/review/calibrate-report").status_code == 200
@@ -306,3 +313,77 @@ def test_density_changes_weighted_gap_without_changing_adequacy():
     assert mixed["interactions"]["weighted_coverage_gap"] == focused["interactions"]["weighted_coverage_gap"]
     for key in ("density_weighted_coverage_gap", "coverage_weighted_density_gap"):
         assert profile(float("nan"))["interactions"][key] is None
+
+
+def exchange_profile(previous_prompt, delivered, prompt, draft, previous_draft=None):
+    from echo_collapse.metrics import compute_signals
+
+    signals = compute_signals(
+        "current", "draft", prompt, draft,
+        prev_emb_user=previous_prompt, prev_emb_reply=delivered,
+        prev_user_embeds=[previous_prompt], prev_reply_embeds=[previous_draft],
+        prev_final_reply_embeds=[delivered],
+    )
+    return continuous_profile(signals)
+
+
+def test_persistence_requires_a_shift_and_a_draft_favoring_the_earlier_request():
+    a, b, c = [1, 0, 0], [0, 1, 0], [0, 0, 1]
+    def score(old, answer, new, draft):
+        return exchange_profile(old, answer, new, draft)["interactions"]["prior_request_persistence"]
+
+    assert score(a, a, b, a) == 1
+    assert score(a, a, a, a) == 0
+    assert score(a, a, b, b) == 0
+    assert score(a, c, b, c) == 0  # Repetition with no pull toward either request.
+    assert score(a, a, [3, 4, 0], a) == pytest.approx(.16)
+
+
+def test_relative_return_distinguishes_follow_up_from_recurring_request():
+    def scores(dependency):
+        return continuous_profile(dict(
+            prompt_similarity_prev1=.8, draft_final_reply_prev1_similarity=.8,
+            prompt_prev1_final_reply_prev1_continuity=.2, cosine_user_reply=.2,
+            prompt_final_reply_prev1_similarity=dependency,
+        ))["interactions"]
+
+    baseline = scores(.2)["recurrence_with_weak_contact"]
+    assert baseline == pytest.approx(.4096)
+    for dependency, expected in [(-.3, .4096), (.2, .3072), (.8, 0), (.9, 0)]:
+        assert scores(dependency)["recurrence_with_weak_contact"] == baseline
+        assert scores(dependency)["recurrence_with_prompt_return"] == pytest.approx(expected)
+    assert scores(None)["recurrence_with_prompt_return"] is None
+
+
+@pytest.mark.parametrize("old,answer,new,draft,expected", [
+    (0, 0, 1, 1, .5), (0, 1, 1, 0, -.5), (0, 2, 1, 3, 0),
+    (0, 0, 0, 1, 0), (0, 0, 1, 0, 0),
+    (0, 0, 1, 2, .25),  # Shared departure, unrelated destinations.
+])
+def test_alignment_tracks_direction_even_when_recurrence_is_identical(old, answer, new, draft, expected):
+    basis = [[float(i == j) for j in range(4)] for i in range(4)]
+    row = exchange_profile(*(basis[i] for i in (old, answer, new, draft)))
+    assert row["interactions"]["prompt_answer_movement_alignment"] == pytest.approx(expected)
+
+
+def test_movement_alignment_matches_displacements_of_normalized_vectors():
+    from math import hypot
+
+    old, answer, new, draft = [3, 4], [2, -1], [-6, 8], [2, 3]
+    row = exchange_profile(old, answer, new, draft)
+    def unit(vector):
+        return [v / hypot(*vector) for v in vector]
+
+    expected = sum((p - u) * (d - a) for u, a, p, d in zip(
+        unit(old), unit(answer), unit(new), unit(draft))) / 4
+    assert row["interactions"]["prompt_answer_movement_alignment"] == pytest.approx(expected)
+
+
+def test_exchange_interactions_require_delivery_and_ignore_hidden_draft():
+    a, b = [1, 0], [0, 1]
+    keys = ["prior_request_persistence", "recurrence_with_prompt_return", "prompt_answer_movement_alignment"]
+    missing = exchange_profile(a, None, b, a, previous_draft=a)
+    for key in keys:
+        assert missing["interactions"][key] is None
+        assert exchange_profile(a, a, b, a, a)["interactions"][key] == exchange_profile(a, a, b, a, b)["interactions"][key]
+    assert exchange_profile(a, a, b, a, a)["adequacy"] == missing["adequacy"]

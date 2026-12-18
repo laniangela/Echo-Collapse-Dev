@@ -39,6 +39,47 @@ def _clip(value):
     return min(1.0, max(0.0, value))
 
 
+def _exchange_interactions(inputs):
+    """Compare a draft with the last delivered answer over one shared interval."""
+    prompt_repeat = inputs.get("prompt_similarity_prev1")
+    answer_repeat = inputs.get("draft_final_reply_prev1_similarity")
+    prior_contact = inputs.get("prompt_prev1_final_reply_prev1_continuity")
+    contact = inputs.get("cosine_user_reply")
+    prior_request = inputs.get("original_reply_continuity_with_prompt_prev1")
+    prior_answer = inputs.get("prompt_final_reply_prev1_similarity")
+
+    persistence = recurrence = returning = alignment = None
+    if None not in (prompt_repeat, answer_repeat, prior_request, contact):
+        # A repeated answer must also favor the prior request over the current one.
+        pull = max(0.0, _clip(prior_request) - _clip(contact))
+        persistence = (1 - _clip(prompt_repeat)) * _clip(answer_repeat) * pull
+
+    if None not in (prompt_repeat, answer_repeat, prior_contact, contact):
+        def weak_recurrence(request_weight):
+            return (
+                request_weight * _clip(answer_repeat)
+                * (1 - _clip(prior_contact)) * (1 - _clip(contact))
+            )
+
+        recurrence = weak_recurrence(_clip(prompt_repeat))
+        if prior_answer is not None:
+            # Replace the prompt recurrence factor rather than counting it twice.
+            relative_return = max(0.0, _clip(prompt_repeat) - _clip(prior_answer))
+            returning = weak_recurrence(relative_return)
+
+    if None not in (contact, prior_answer, prior_request, prior_contact):
+        # Dot product of the two displacements between unit vectors.
+        # Each displacement has length at most two. Preserve the sign.
+        alignment = ((contact - prior_request) + (prior_contact - prior_answer)) / 4
+
+    return {
+        "recurrence_with_weak_contact": recurrence,
+        "prior_request_persistence": persistence,
+        "recurrence_with_prompt_return": returning,
+        "prompt_answer_movement_alignment": alignment,
+    }
+
+
 def _interactions(inputs, comparisons, *, prompt_units, reply_units):
     """Experimental relationships for inspection only. Keep missing distinct from zero."""
     contact = inputs.get("cosine_user_reply")
@@ -58,18 +99,9 @@ def _interactions(inputs, comparisons, *, prompt_units, reply_units):
     if prompt_units and coverage is not None and density_gap is not None:
         reply_gap = coverage * max(0.0, density_gap)
 
-    recurrence = None
-    prompt_repeat = inputs.get("prompt_similarity_prev1")
-    answer_repeat = inputs.get("draft_final_reply_prev1_similarity")
-    prior_contact = inputs.get("prompt_prev1_final_reply_prev1_continuity")
-    if None not in (prompt_repeat, answer_repeat, prior_contact, contact):
-        recurrence = (
-            _clip(prompt_repeat) * _clip(answer_repeat)
-            * (1 - _clip(prior_contact)) * (1 - _clip(contact))
-        )
     return {
         "weighted_coverage_gap": weighted,
-        "recurrence_with_weak_contact": recurrence,
+        **_exchange_interactions(inputs),
         "density_weighted_coverage_gap": request_gap,
         "coverage_weighted_density_gap": reply_gap,
     }
@@ -108,7 +140,7 @@ def continuous_profile(signals, *, prompt_units=0, reply_units=0, semantic=True)
         "missing": missing,
         "sample_counts": {"prompt": prompt_units, "reply": reply_units},
         "comparisons": comparisons,
-        "interaction_version": 2,
+        "interaction_version": 3,
         "interactions": _interactions(
             inputs, comparisons, prompt_units=prompt_units, reply_units=reply_units,
         ),
