@@ -68,7 +68,7 @@
           {% for key, value in profile.interactions.items() %}
           <div>{{ key | replace('_', ' ') | capitalize }} · {{ 'unavailable' if value is none else '%.3f' | format(value) }}</div>
           {% endfor %}
-          <p>Sampled units · {{ profile.sample_counts.prompt }} prompt · {{ profile.sample_counts.reply }} reply</p>
+          <p>Sampled units · {{ profile.sample_counts.prompt }}/{{ profile.sample_counts.prompt_total }} prompt · {{ profile.sample_counts.reply }}/{{ profile.sample_counts.reply_total }} reply</p>
         </section>
         {% endif %}
         <pre class="pre">{{ json_block }}</pre>

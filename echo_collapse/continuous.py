@@ -5,8 +5,8 @@ from dataclasses import dataclass
 import json
 from math import isfinite
 
-from .diagnostics import continuous_profile
-from .metrics import compute_signals, representative_reply_units, sentence_shape_units
+from .diagnostics import DRAFT_REFERENCES, HISTORICAL_CROSS_PAIRS, continuous_profile
+from .metrics import compute_signals, sampled_text_units
 from .model_client import LocalHashEmbedding, get_model
 
 
@@ -39,13 +39,15 @@ REPLY_SCHEMA = {
 
 def _measure(model, prompt, draft, history, vectors):
     """Reuse the same prompt and history vectors for both drafts in one review."""
-    prompts = sentence_shape_units(prompt, limit=4)
-    replies = representative_reply_units(draft)
+    prompts, prompt_total = sampled_text_units(prompt)
+    replies, reply_total = sampled_text_units(draft)
     regions = ["\n".join(prompts)] + ["\n".join(replies[i:i + 2]) for i in (0, 2, 4)]
     recent = history[-2:]
     texts = [prompt, draft, *prompts, *replies, *regions]
     for turn in recent:
-        texts.extend([turn.prompt, turn.reply, turn.draft])
+        texts.extend([turn.prompt, turn.reply])
+    visible_texts = set(texts)
+    texts.extend(turn.draft for turn in recent)
     needed = list(dict.fromkeys(t for t in texts if t and t not in vectors))
     if needed:
         batch = model.embed(needed)
@@ -74,8 +76,9 @@ def _measure(model, prompt, draft, history, vectors):
     if not prompts or not replies:
         for metric in ("contact", "coverage", "density"):
             signals[f"sentence_alignment_{metric}_score"] = None
-    semantic = not any(isinstance(v, LocalHashEmbedding) for v in vectors.values())
-    return continuous_profile(signals, prompt_units=len(prompts), reply_units=len(replies), semantic=semantic)
+    semantic = not any(isinstance(v, LocalHashEmbedding) for text, v in vectors.items() if text in visible_texts)
+    return continuous_profile(signals, prompt_units=len(prompts), reply_units=len(replies), semantic=semantic,
+                              prompt_total=prompt_total, reply_total=reply_total)
 
 
 class ContinuousController:
@@ -111,6 +114,12 @@ class ContinuousController:
             messages.extend([{"role": "user", "content": turn.prompt},
                              {"role": "assistant", "content": turn.reply}])
         measurements = {k: v for k, v in before.items() if k not in ("adequacy", "interactions", "interaction_version")}
+        # Hidden drafts must not affect the evidence or its availability label.
+        excluded = DRAFT_REFERENCES + HISTORICAL_CROSS_PAIRS
+        measurements["inputs"] = {k: v for k, v in before["inputs"].items() if k not in excluded}
+        measurements["missing"] = [k for k in before["missing"] if k not in excluded]
+        if not measurements["missing"]:
+            measurements["status"] = "measured"
         messages.extend([
             {"role": "user", "content": prompt},
             {"role": "assistant", "content": draft},

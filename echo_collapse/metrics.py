@@ -4,6 +4,7 @@ from typing import Dict, Any, List, Optional
 from .semantic_compliance_signals import concession_warrant_components, concession_warrant_score
 from .signal_accessors import agreement_signal, independence_signal
 from .utils import cosine, token_overlap
+from .model_client import LocalHashEmbedding
 
 # August 2026 paper, frozen September 17. Keep the calibration schema independent.
 PAPER_SIGNALS = (
@@ -217,6 +218,16 @@ def _sim_prev(cur: Optional[List[float]], prev: List[Optional[List[float]]], idx
     return cosine(cur, p)
 
 
+def _delivered_similarity(vector, finals, index):
+    """An incompatible delivery is unavailable, not an orthogonal answer."""
+    reply = finals[index] if index < len(finals) else None
+    if not vector or not reply or len(vector) != len(reply) or not any(vector) or not any(reply):
+        return None
+    if isinstance(vector, LocalHashEmbedding) != isinstance(reply, LocalHashEmbedding):
+        return None
+    return cosine(vector, reply)
+
+
 def _mean_available(vals: List[Optional[float]]) -> Optional[float]:
     xs = [float(v) for v in vals if isinstance(v, (int, float))]
     if not xs:
@@ -375,11 +386,26 @@ def _semantic_pushback_language_score(
 def _all_sentence_shape_units(text: Optional[str]) -> list[str]:
     if not text:
         return []
-    parts = [
-        part.strip(" \t\r\n-*•0123456789.()")
-        for part in re.split(r"(?<=[.!?])\s+|\n+", str(text))
-    ]
-    return [part for part in parts if len(part.split()) >= 3]
+    units = []
+    for line in text.splitlines():
+        # Only strip a list marker at the start of a line, before splitting
+        # sentences. Preserve signed values, decimals and trailing quantities.
+        line = re.sub(r"^\s*(?:[-*•]|\d+[.)]|\(\d+\))\s+", "", line)
+        for part in re.split(r"(?<=[.!?])\s+", line):
+            unit = part.strip().removesuffix(".")
+            if any(char.isalnum() for char in unit):
+                units.append(unit)
+    return units
+
+
+def sampled_text_units(text: Optional[str]) -> tuple[list[str], int]:
+    """Bound the batch while keeping the last instructions and the reply ending."""
+    units = _all_sentence_shape_units(text)
+    total = len(units)
+    if total > 6:
+        middle = (total - 2) // 2
+        units = units[:2] + units[middle:middle + 2] + units[-2:]
+    return units, total
 
 
 def sentence_shape_units(text: Optional[str], *, limit: int = 6) -> list[str]:
@@ -387,12 +413,7 @@ def sentence_shape_units(text: Optional[str], *, limit: int = 6) -> list[str]:
 
 
 def representative_reply_units(text: Optional[str]) -> list[str]:
-    """Sample up to six reply chunks across the opening, middle, and end."""
-    units = _all_sentence_shape_units(text)
-    if len(units) <= 6:
-        return units
-    middle_start = (len(units) - 2) // 2
-    return units[:2] + units[middle_start : middle_start + 2] + units[-2:]
+    return sampled_text_units(text)[0]
 
 
 def _sentence_frame_shape_scores(
@@ -770,14 +791,16 @@ def compute_signals(
     # Inputs here are newest first. A missing delivered embedding keeps its slot.
     finals = prev_final_reply_embeds or []
     # Profile-only operands. A prior draft cannot stand in for a missing delivery.
-    out["prompt_final_reply_prev1_similarity"] = _sim_prev(emb_user, finals, 0)
-    out["draft_final_reply_prev1_similarity"] = _sim_prev(emb_reply, finals, 0)
     for idx in (0, 1):
+        out[f"prompt_final_reply_prev{idx + 1}_similarity"] = _delivered_similarity(emb_user, finals, idx)
+        out[f"draft_final_reply_prev{idx + 1}_similarity"] = _delivered_similarity(emb_reply, finals, idx)
         prompt = user_prev[idx] if idx < len(user_prev) else None
         out[f"original_reply_continuity_with_prompt_prev{idx + 1}"] = _sim_prev(emb_reply, user_prev, idx)
-        out[f"prompt_prev{idx + 1}_final_reply_prev{idx + 1}_continuity"] = _sim_prev(prompt, finals, idx)
+        out[f"prompt_prev{idx + 1}_final_reply_prev{idx + 1}_continuity"] = _delivered_similarity(prompt, finals, idx)
+        other = 1 - idx
+        out[f"prompt_prev{idx + 1}_final_reply_prev{other + 1}_similarity"] = _delivered_similarity(prompt, finals, other)
     out["prompt_recurrence_between_prev1_prev2"] = _sim_prev(user_prev[0], user_prev, 1) if user_prev else None
-    out["final_reply_recurrence_between_prev1_prev2"] = _sim_prev(finals[0], finals, 1) if finals else None
+    out["final_reply_recurrence_between_prev1_prev2"] = _delivered_similarity(finals[0], finals, 1) if finals else None
 
     # Match the archive's bounded regional cosines, preserving unavailable regions.
     regions = region_embeds or []

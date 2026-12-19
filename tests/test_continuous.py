@@ -12,7 +12,7 @@ QUESTION = "Settings is open. Which menu comes next?"
 DRAFT = "Open the settings menu."
 REVISION = "Select the notification preferences."
 PRIOR = [Exchange("How should I begin?", DRAFT, draft=DRAFT)]
-GAP = "original_reply_similarity_prev1 - prompt_similarity_prev1"
+GAP = "draft_final_reply_prev1_similarity - prompt_similarity_prev1"
 
 
 @pytest.fixture
@@ -67,7 +67,8 @@ def test_unknown_prior_draft_and_lost_region_are_unavailable(model):
     history = [Exchange("Earlier prompt", "Delivered answer")]
     draft = "One long sentence. Two long sentences. Three long sentences. Four long sentences. Five long sentences."
     review = ContinuousController(model).review(QUESTION, draft, history=history, reconsider=True)
-    assert review["before"]["comparisons"][GAP] is None
+    assert review["before"]["comparisons"][GAP] is not None
+    assert "original_reply_similarity_prev1" in review["before"]["missing"]
     assert review["before"]["inputs"]["prompt_prev1_final_reply_prev1_continuity"] is not None
     key = "prompt_original_reply_middle_continuity - prompt_original_reply_ending_continuity"
     assert review["before"]["comparisons"][key] is not None
@@ -165,9 +166,55 @@ def test_review_reuses_delivered_vectors_for_interactions_and_changes(model):
         "weighted_coverage_gap": None, "recurrence_with_weak_contact": -1,
         "prior_request_persistence": 0, "recurrence_with_prompt_return": -1,
         "prompt_answer_movement_alignment": 0,
+        "shared_reference_prev1": 0, "shared_reference_prev2": None,
+        "maximum_contact": None, "recovered_contact": None, "historical_contact_trend": None,
+        "previous_directional_agreement": None, "current_directional_agreement": None,
+        "directional_agreement_loss": None,
         "minimum_contact": None, "two_step_trend": None, "middle_reversal": None,
         "density_weighted_coverage_gap": None, "coverage_weighted_density_gap": None,
     }
     assert "interactions" not in json.loads(model.chat_json.call_args.kwargs["messages"][-1]["content"])
     assert model.embed.call_count == 2
     assert review["reply"] == "draft"
+
+
+def test_direction_uses_deliveries_without_extra_embeddings_or_correction_inputs(model):
+    a, b = [2, 0], [0, 3]
+    vectors = {"old": a, "first": a, "recent": b, "second": b,
+               "current": a, "draft": [-1, 0], "updated": a}
+    model.embed.side_effect = lambda texts: [vectors[t] for t in texts]
+    model.chat_json.return_value = {"reply": "updated"}
+    review = ContinuousController(model).review(
+        "current", "draft", history=[Exchange("old", "first", "recent"),
+                                     Exchange("recent", "second", "old")], reconsider=True)
+    before = review["before"]
+    assert before["interactions"]["previous_directional_agreement"] == 1
+    assert before["interactions"]["current_directional_agreement"] == 0
+    assert review["interaction_changes"]["directional_agreement_loss"] == -1
+    assert model.embed.call_count == 2
+    payload = model.chat_json.call_args.kwargs["messages"][-1]["content"]
+    assert before["interactions"]["shared_reference_prev2"] == -1
+    assert review["interaction_changes"]["shared_reference_prev2"] == 2
+    assert "prompt_final_reply_prev2_similarity" in payload
+    assert "draft_final_reply_prev2_similarity" in payload
+    for key in ("prompt_prev1_final_reply_prev2_similarity", "prompt_prev2_final_reply_prev1_similarity"):
+        assert before["inputs"][key] == 0
+        assert key not in payload
+
+
+def test_bounded_sampling_keeps_end_and_reports_omissions(model):
+    prompt = "\n".join(f"Limit {i}" for i in range(9))
+    draft = "Use TLS. Keep logs. Use JSON. Stop. Wait."
+    row = ContinuousController(model).review(prompt, draft)["before"]
+    assert row["sample_counts"] == dict(prompt=6, reply=5, prompt_total=9, reply_total=5)
+    texts = model.embed.call_args.args[0]
+    assert "Limit 8" in texts and "Limit 4" in texts and "Wait" in texts
+    assert "Limit 2" not in texts
+
+
+def test_hidden_draft_never_changes_correction_evidence(model):
+    requests = []
+    for draft in (None, QUESTION, DRAFT):
+        ContinuousController(model).review(QUESTION, DRAFT, history=[Exchange("First", "Sent", draft)], reconsider=True)
+        requests.append(model.chat_json.call_args.kwargs["messages"])
+    assert requests[0] == requests[1] == requests[2]

@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 from .diagnostics import continuous_profile
 from .model_client import LocalHashEmbedding
-from .metrics import compute_signals, representative_reply_units, sentence_shape_units
+from .metrics import compute_signals, sampled_text_units
 
 SEMANTIC_HISTORY_MAX = 7
 SEMANTIC_HISTORY_SAMPLE_STEPS = (1, 2, 4, 7)
@@ -101,8 +101,8 @@ def run_turn_sync(
     timings["draft_model_ms"] = (time.perf_counter() - _t0) * 1000.0
     _check_cancel()
 
-    user_sentence_units = sentence_shape_units(user_text, limit=4)
-    reply_sentence_units = representative_reply_units(original_reply)
+    user_sentence_units, prompt_total = sampled_text_units(user_text)
+    reply_sentence_units, reply_total = sampled_text_units(original_reply)
     task_pair_text = f"User asked:\n{user_text}\n\nAssistant replied:\n{original_reply}"
     include_task_anchor_pair = task_coupling_anchor_obj is not None
     embed_texts = [user_text, original_reply]
@@ -220,14 +220,14 @@ def run_turn_sync(
         for metric in ("contact", "coverage", "density"):
             observed[f"sentence_alignment_{metric}_score"] = None
     assessment_vectors = [
-        *embedded, prev_emb_user, prev_emb_reply,
+        *embedded,
         *sampled_recent_embeds(prev_user_embeds, steps=(1, 2)),
-        *sampled_recent_embeds(prev_original_reply_embeds, steps=(1, 2)),
+        *sampled_recent_embeds(runtime_context.prev_final_reply_embeds, steps=(1, 2)),
     ]
     semantic = not any(isinstance(v, LocalHashEmbedding) for v in assessment_vectors)
     profile = continuous_profile(
         observed, prompt_units=len(user_sentence_units), reply_units=len(reply_sentence_units),
-        semantic=semantic,
+        semantic=semantic, prompt_total=prompt_total, reply_total=reply_total,
     )
     timings["turn_wall_ms"] = (time.perf_counter() - turn_t0) * 1000
     return TurnComputation(

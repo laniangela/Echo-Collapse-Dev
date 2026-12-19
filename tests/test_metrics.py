@@ -720,3 +720,13 @@ def test_compute_signals_does_not_create_legacy_scope_phrase_fields():
     )
 
     assert "matched_scope_correction_phrases" not in out
+
+
+def test_short_instructions_numeric_values_and_list_markers():
+    from echo_collapse.metrics import sentence_shape_units
+
+    assert sentence_shape_units("1. Set retries to 3.\n2) Set retries to 5.\n- Use TLS. Log errors. Return JSON.") == [
+        "Set retries to 3", "Set retries to 5", "Use TLS", "Log errors", "Return JSON"]
+    assert sentence_shape_units("0.25 mg\n-3\n(42)\n+1\nC++\n!!") == [
+        "0.25 mg", "-3", "(42)", "+1", "C++"]
+    assert sentence_shape_units("42.\n3.14\nYes.") == ["42", "3.14", "Yes"]
