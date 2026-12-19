@@ -30,7 +30,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
-from echo_collapse.annotation import ACTIVE_INTERVENTIONS, DEFAULT_DETECTOR_SCORES_PATH, load_annotations
+from echo_collapse.annotation import ACTIVE_INTERVENTIONS, DEFAULT_DETECTOR_SCORES_PATH, RESPONSE_VERDICTS, load_annotations
 from echo_collapse.config import load_thresholds
 from echo_collapse.metrics import PUBLIC_CALIBRATION_SIGNAL_SET, PUBLIC_CALIBRATION_SIGNALS
 try:
@@ -52,8 +52,6 @@ DEFAULT_CONFIDENCE_GATE = 0.80
 DEFAULT_MAX_DOWNSIDE_RISK = 0.15
 IMPROVEMENT_RATE_TARGET = 0.65
 ADEQUACY_RATE_TARGET = 0.75
-REWRITE_ACTION_REWARD = 1.0
-REWRITE_ACTION_COST = 0.45
 
 CI_Z = 1.96
 CI_ALPHA = 0.05
@@ -70,7 +68,6 @@ MIN_REVIEW_WEIGHT = 0.15
 DEFAULT_CALIBRATION_CONFIG_PATH = "config/calibration.yaml"
 DEFAULT_THRESHOLDS_SCHEMA_PATH = "config/runtime_thresholds.yaml"
 DEFAULT_VALID_VERDICTS = {"correct", "false_alarm", "ok", "missed", "skip"}
-VALID_RESPONSE_VERDICTS = {"adequate", "inadequate"}
 DEFAULT_DETECTOR_SCORES_LOG_PATH = str(DEFAULT_DETECTOR_SCORES_PATH)
 MIN_SCORE_POOL_FOR_LOGGED_DELTAS = 30
 
@@ -269,10 +266,6 @@ def _clamp(v: float, lo: float = 0.0, hi: float = 1.0) -> float:
     return max(lo, min(hi, v))
 
 
-def _normal_cdf(x: float) -> float:
-    return 0.5 * (1.0 + math.erf(x / math.sqrt(2.0)))
-
-
 def _t_cdf(t: float, df: float) -> float:
     """
     Student t CDF via the regularized incomplete beta function.
@@ -385,14 +378,6 @@ def _get_nested(d: dict, dotted: str) -> Optional[float]:
             return None
         cur = cur[part]
     return cur if isinstance(cur, (int, float)) else None
-
-
-def _set_nested(d: dict, dotted: str, value: Any) -> None:
-    parts = dotted.split(".")
-    cur = d
-    for p in parts[:-1]:
-        cur = cur.setdefault(p, {})
-    cur[parts[-1]] = value
 
 
 def _delta_from_direction(current: Optional[float], direction: str) -> Optional[float]:
@@ -596,7 +581,7 @@ def _extract_response_labeled(records: List[Dict[str, Any]]) -> List[Dict[str, A
         r
         for r in records
         if not r.get("exclude_from_calibration")
-        if r.get("response_verdict") in VALID_RESPONSE_VERDICTS
+        if r.get("response_verdict") in RESPONSE_VERDICTS
         and r.get("response_verdict") is not None
     ]
 

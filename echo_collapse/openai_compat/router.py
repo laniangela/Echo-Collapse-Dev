@@ -11,7 +11,7 @@ from typing import Any, Callable, List, Optional
 from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 
 from echo_collapse.gateway_trace import log_gateway_trace
 from echo_collapse.metrics import compute_signals
@@ -352,45 +352,6 @@ def _non_stream_response(body: dict[str, Any], request_model: str) -> dict[str, 
             }
         ],
     }
-
-
-async def _streaming_response(body: dict[str, Any], request_model: str):
-    completion_id = _chat_completion_id()
-    created = int(time.time())
-    chunks = _split_text_for_stream(body.get("content", ""))
-
-    async def _iter():
-        first = {
-            "id": completion_id,
-            "object": "chat.completion.chunk",
-            "created": created,
-            "model": request_model or body.get("model") or "ec-default",
-            "choices": [{"index": 0, "delta": {"role": "assistant"}, "finish_reason": None}],
-        }
-        yield f"data: {json.dumps(first, ensure_ascii=False)}\n\n"
-        for piece in chunks:
-            payload = {
-                "id": completion_id,
-                "object": "chat.completion.chunk",
-                "created": created,
-                "model": request_model or body.get("model") or "ec-default",
-                "choices": [{"index": 0, "delta": {"content": piece}, "finish_reason": None}],
-            }
-            yield f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
-            await asyncio.sleep(0)
-        final = {
-            "id": completion_id,
-            "object": "chat.completion.chunk",
-            "created": created,
-            "model": request_model or body.get("model") or "ec-default",
-            "choices": [{"index": 0, "delta": {}, "finish_reason": body.get("finish_reason", "stop")}],
-        }
-        yield f"data: {json.dumps(final, ensure_ascii=False)}\n\n"
-        yield "data: [DONE]\n\n"
-
-    headers = dict(SSE_HEADERS)
-    headers.update(_ec_trace_headers(body))
-    return StreamingResponse(_iter(), media_type="text/event-stream", headers=headers)
 
 
 async def _early_ack_streaming_response(

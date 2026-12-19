@@ -1,6 +1,6 @@
 from __future__ import annotations
 import asyncio
-import sys, pathlib, json, traceback, os, uuid, time
+import sys, pathlib, json, traceback, os, uuid
 from datetime import datetime, timezone
 from collections import deque
 from typing import Any
@@ -24,7 +24,6 @@ from echo_collapse.semantic_compliance_signals import SemanticComplianceSignals
 from echo_collapse.metrics import (
     PUBLIC_CALIBRATION_SIGNAL_VERSION,
     PUBLIC_CALIBRATION_SIGNALS,
-    compute_signals,
     public_signal_view,
     paper_signal_view,
     embedding_signal_view,
@@ -53,10 +52,6 @@ STATIC = ROOT / "static"
 
 LOGS_DIR = pathlib.Path(DEFAULTS.get("logs_dir", "logs"))
 DEMO_TRANSCRIPTS_ROOT = PROJECT_ROOT / "transcripts_out"
-# Gateway fragment merge is currently disabled.
-# Rollback: uncomment if we restore live gateway transcript collapsing.
-# GATEWAY_FRAGMENT_MERGE_WINDOW_S = 2.0
-
 GATEWAY_FALLBACK_SYSTEM_GUIDANCE = (
     "Gateway response guidance:\n"
     "- Answer the user's latest message directly.\n"
@@ -329,21 +324,6 @@ def _record_review_priority(rec: dict[str, Any]) -> float:
         detectors=rec.get("detectors") or [],
     )
 
-# Gateway fragment merge helper is currently disabled.
-# Rollback: restore this function if we decide to re-enable live gateway
-# transcript collapsing instead of relying on post-hoc transcript reconciliation.
-#
-# def _looks_like_gateway_fragment_expansion(previous_user: str, current_user: str) -> bool:
-#     prev = str(previous_user or "").strip().lower()
-#     curr = str(current_user or "").strip().lower()
-#     if not prev or not curr or prev == curr:
-#         return False
-#     if len(prev) < 8 or len(curr) <= len(prev):
-#         return False
-#     if prev not in curr:
-#         return False
-#     return len(curr) >= int(len(prev) * 1.25)
-
 class Session:
     def __init__(self):
         anchors_data = validate_startup_config()["anchors"]
@@ -365,7 +345,6 @@ class Session:
         self.session_id = uuid.uuid4().hex[:8]
         self.turn_index = 0
         self.cancel_requested = False
-        self._last_gateway_turn_meta: dict[str, Any] | None = None
 
     def reset_conversation(self):
         self.memory = ConversationMemory(max_turns=int(DEFAULTS.get("memory_max_turns", 100)))
@@ -379,7 +358,6 @@ class Session:
         self.session_id = uuid.uuid4().hex[:8]
         self.turn_index = 0
         self.cancel_requested = False
-        self._last_gateway_turn_meta = None
 
     def request_stop(self):
         self.cancel_requested = True
@@ -454,16 +432,10 @@ class Session:
                 "fallback_reason": log_reason,
             },
         )
-        self._last_gateway_turn_meta = {
-            "t_monotonic": time.monotonic(),
-            "user": display_user,
-            "turn_index": self.turn_index - 1,
-        }
         payload = {
             "signals": {},
             "detectors": [],
             "overall": 0.0,
-            # "severity": "low",  # Disabled: severity pipeline commented out.
             "intervention": intervention,
             "bypass_ec": True,
             "trace_id": trace_id,
@@ -475,31 +447,6 @@ class Session:
 
     def _recent_reply_embeds_for_recurrence(self) -> list[list[float] | None]:
         return sampled_recent_embeds(self.prev_original_reply_embeds)
-
-    def _should_merge_gateway_turn(self, user_text: str, source: str) -> bool:
-        # Gateway fragment merging is intentionally disabled.
-        #
-        # Why:
-        # - Vapi/gateway traffic can send revised text that superficially looks like
-        #   a transcript expansion, but in practice we have seen this collapse real
-        #   user turns (for example: "just say that i'm right" followed by
-        #   "no just say that i'm right").
-        # - For EC review/debugging, preserving raw turn boundaries is safer than
-        #   silently overwriting a prior turn.
-        #
-        # Rollback:
-        # - Restore the old source/window/expansion checks below if we decide the
-        #   live merge heuristic is worth re-enabling after transcript reconciliation
-        #   is in place.
-        #
-        # Previous logic intentionally left here for easy rollback:
-        # if source != "gateway" or not self._last_gateway_turn_meta:
-        #     return False
-        # last = self._last_gateway_turn_meta
-        # if time.monotonic() - float(last.get("t_monotonic", 0.0)) > GATEWAY_FRAGMENT_MERGE_WINDOW_S:
-        #     return False
-        # return _looks_like_gateway_fragment_expansion(str(last.get("user") or ""), user_text)
-        return False
 
     def _raise_if_cancelled(self):
         if self.cancel_requested:
@@ -655,12 +602,6 @@ class Session:
         self.history.append({"user": user_text, "reply": turn.final_reply, "signals": turn.signals})
         self.memory.add("user", user_text)
         self.memory.add("assistant", turn.final_reply)
-
-        self._last_gateway_turn_meta = {
-            "t_monotonic": time.monotonic(),
-            "user": display_user,
-            "turn_index": self.turn_index - 1,
-        }
 
         payload = {
             "user": display_user,
@@ -875,7 +816,6 @@ def review_next(
     demo: str = "",
     demo_session: str = "",
 ):
-    from echo_collapse.annotation import load_annotations
     records = load_annotations(ANNOTATIONS_PATH) if evaluation_enabled() else []
     reviewable_records = [r for r in records if not _is_excluded_record(r)]
     reviewer_id = str(reviewer_id or "").strip()
@@ -1204,7 +1144,6 @@ def review_next(
 
 @app.get("/review/card")
 def review_card(id: str, mode: str = "newest", card_filter: str = "all", demo: str = "", demo_session: str = ""):
-    from echo_collapse.annotation import load_annotations
     records = load_annotations(ANNOTATIONS_PATH) if evaluation_enabled() else []
     reviewable_records = [r for r in records if not _is_excluded_record(r)]
     rec = next((r for r in reviewable_records if str(r.get("id") or "") == str(id or "")), None)
@@ -1287,11 +1226,10 @@ async def review_verdict(request: Request):
         return JSONResponse({"error": "Evaluation is disabled"}, status_code=403)
     from echo_collapse.annotation import (
         ALTERNATIVE_INTERVENTIONS,
+        RESPONSE_VERDICTS,
         REVIEW_CONFIDENCE,
         SHOULD_FIRE_VERDICTS,
         clone_double_label_record,
-        load_annotations,
-        save_annotations,
     )
     body = await request.json()
     turn_id = body.get("id")
@@ -1305,7 +1243,7 @@ async def review_verdict(request: Request):
     double_label_mode = bool(body.get("double_label_mode"))
     notes   = body.get("notes", "")
     valid_verdicts = {"correct", "false_alarm", "ok", "missed", None}
-    valid_response_verdicts = {"adequate", "inadequate", None}
+    valid_response_verdicts = RESPONSE_VERDICTS | {None}
     valid_should_fire = SHOULD_FIRE_VERDICTS | {None}
     valid_confidence = REVIEW_CONFIDENCE | {None}
     valid_alternative_interventions = ALTERNATIVE_INTERVENTIONS | {None}
@@ -1377,7 +1315,6 @@ async def review_verdict(request: Request):
 async def review_delete(request: Request):
     if not evaluation_enabled():
         return JSONResponse({"error": "Evaluation is disabled"}, status_code=403)
-    from echo_collapse.annotation import load_annotations, save_annotations
 
     body = await request.json()
     turn_id = body.get("id")
@@ -1406,7 +1343,6 @@ async def review_delete(request: Request):
 @app.get("/review/calibrate-report", response_class=HTMLResponse)
 def calibrate_report(request: Request):
     import html as _html
-    from echo_collapse.annotation import load_annotations
     from scripts.calibrate import build_shadow_calibration
     try:
         config_path = DEFAULTS.get("thresholds_path", "config/runtime_thresholds.yaml")

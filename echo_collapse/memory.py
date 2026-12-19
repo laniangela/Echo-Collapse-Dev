@@ -12,27 +12,6 @@ class ConversationMemory:
         if len(self.turns) > self.max_turns:
             self.turns = self.turns[-self.max_turns:]
 
-    def last_user(self) -> str:
-        for t in reversed(self.turns):
-            if t["role"] == "user":
-                return t["content"]
-        return ""
-
-    def last_assistant(self) -> str:
-        for t in reversed(self.turns):
-            if t["role"] == "assistant":
-                return t["content"]
-        return ""
-
-    def as_messages(self) -> List[Dict[str, str]]:
-        """Return only real conversation turns (no diagnostics/logs)."""
-        allowed = {"user", "assistant"}
-        return [
-            {"role": t["role"], "content": t["content"]}
-            for t in self.turns
-            if t["role"] in allowed
-        ]
-
     def as_messages_with_meta(self) -> List[Dict[str, Any]]:
         """Return conversation turns including meta for UI rendering."""
         allowed = {"user", "assistant"}
@@ -41,7 +20,3 @@ class ConversationMemory:
             for t in self.turns
             if t["role"] in allowed
         ]
-
-
-    #def as_messages(self) -> List[Dict[str,str]]:
-        #return [{"role": t["role"], "content": t["content"]} for t in self.turns]

@@ -35,9 +35,19 @@ class ReleaseTests(unittest.IsolatedAsyncioTestCase):
         session.bypass_ec = True
         await session.one_turn("third")
         session.reset_conversation()
-        self.assertFalse(session.history or session.memory.turns or session._last_gateway_turn_meta)
+        self.assertFalse(session.history or session.memory.turns)
+        self.assertFalse(session.prev_user_embeds or session.prev_final_reply_embeds)
+        self.assertFalse(session.prev_original_reply_embeds or session.prev_original_reply_sentence_embeds)
         self.assertFalse(session.model._embedding_cache)
         self.assertFalse(self.files())
+
+    async def test_gateway_keeps_separate_turns_without_a_duplicate_last_prompt(self):
+        session = self.console.Session()
+        prompts = ["Open settings", "Open settings and choose alerts"]
+        for prompt in prompts:
+            await session.one_turn(prompt, source="gateway")
+            self.assertFalse(getattr(session, "_last_gateway_turn_meta", None))
+        self.assertEqual([t["user"] for t in session.history], prompts)
 
     async def test_console_review_survives_reset_and_new_session_by_default(self):
         session = self.console.Session()

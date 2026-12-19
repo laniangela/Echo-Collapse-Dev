@@ -37,8 +37,7 @@ def load_thresholds(path: str) -> Dict[str, Any]:
     """Read the schemas used to interpret historical calibration records."""
     base = _load_yaml(path, default={})
     if "interventions" not in (base or {}):
-        inter_path = DEFAULTS.get("interventions_path", "config/interventions.yaml")
-        interventions = _load_yaml(inter_path, default={})
+        interventions = load_interventions()
         if interventions:
             base = dict(base or {})
             base["interventions"] = interventions
