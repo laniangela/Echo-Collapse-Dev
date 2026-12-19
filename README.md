@@ -52,7 +52,8 @@ print(review["interaction_changes"])
 - Pass relevant exchanges oldest first. The latest two provide historical
   measurements. Omit an unknown prior draft. All supplied prompts and
   delivered replies go to the model during reconsideration. Measurements
-  can also send original drafts to the embedding provider.
+  can also send original drafts to the embedding provider. Their inspection
+  values stay outside comparisons, adequacy and the correction request.
 - A changed candidate stays pending by default. The `reply` field keeps the
   supplied draft. To delegate the quality decision to a host function,
   pass `accept=assess`, where `assess(draft, candidate)` returns `True` to
@@ -133,8 +134,8 @@ may show the framework Python. Check loaded extensions with
 
 1. Open [the console](http://127.0.0.1:8000/). A 200 confirms page rendering.
 2. With EC enabled, send a synthetic prompt such as `EC smoke 123`. Check
-   for a new assistant reply and a version 4 `profile` with 14 comparisons,
-   sample counts and ten [experimental interactions](docs/DIAGNOSTICS.md#experimental-interactions).
+   for a new assistant reply and a version 5 `profile` with 14 comparisons,
+   sample counts and 18 [experimental interactions](docs/DIAGNOSTICS.md#experimental-interactions).
    Missing values appear as `null`. The interactions have no effect on adequacy.
    The form posts `user_input` to `/send`. This handler can render an error
    or cancellation with HTTP 200, so inspect the response body.

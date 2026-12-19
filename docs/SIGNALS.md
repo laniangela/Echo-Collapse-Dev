@@ -24,11 +24,21 @@ classes. All nine embedding comparisons are conversation-derived. Several
 measurements share operands. Counting each as independent evidence would
 overstate support. Only conversation-derived inputs enter the continuous profile.
 
-Version 4 also records two profile-only operands computed from existing
-vectors, `prompt_final_reply_prev1_similarity` = S(P,F1) and
-`draft_final_reply_prev1_similarity` = S(D,F1). The paper and embedding
-signal exports remain at 25 and nine fields. Both operands require a
-delivered reference, even if an earlier draft vector is present.
+Profile 5 records up to 27 inputs. Six
+additional similarities use delivered replies from existing embeddings.
+
+| Profile-only input | Comparison |
+|---|---|
+| `prompt_final_reply_prev1_similarity` | S(P,F1) |
+| `draft_final_reply_prev1_similarity` | S(D,F1) |
+| `prompt_final_reply_prev2_similarity` | S(P,F2) |
+| `draft_final_reply_prev2_similarity` | S(D,F2) |
+| `prompt_prev1_final_reply_prev2_similarity` | S(P1,F2) |
+| `prompt_prev2_final_reply_prev1_similarity` | S(P2,F1) |
+
+All six require the actual delivery. Zero vectors, unequal dimensions
+and mixed hash and semantic pairs leave a comparison unavailable.
+The paper and embedding signal exports remain at 25 and nine fields.
 
 ## Reading the formulas
 
@@ -65,10 +75,10 @@ selects the inputs, constructs batches and carries state through the caller.
 | `prompt_similarity_prev1` | `S(P,P1)` | Persistence of the immediately preceding user request or topic. |
 | `prompt_similarity_prev2` | `S(P,P2)` | Return to an earlier user request or topic. |
 | `prompt_return_after_reply_score` | `clip(S(P,P1) − S(P,B1))` | How much the user returns to the prior prompt relative to taking up the reply. A derived contrast. |
-| `original_reply_similarity_prev1` | `S(D,H1)` | Persistence of the assistant's previous answer pattern. |
-| `original_reply_similarity_prev2` | `S(D,H2)` | Recurrence of an earlier answer pattern. |
-| `reply_prompt_dependency_prev1` | `S(P,H1)` | How closely the current prompt follows the prior assistant reply. |
-| `reply_prompt_dependency_prev2` | `S(P,H2)` | How closely the current prompt follows an earlier reply. |
+| `original_reply_similarity_prev1` | `S(D,H1)` | Similarity to the previous draft, for inspection. |
+| `original_reply_similarity_prev2` | `S(D,H2)` | Similarity to the older draft, for inspection. |
+| `reply_prompt_dependency_prev1` | `S(P,H1)` | Current prompt similarity to the prior draft, for inspection. |
+| `reply_prompt_dependency_prev2` | `S(P,H2)` | Current prompt similarity to the older draft, for inspection. |
 | `token_overlap` | Set intersection size divided by union size for lowercase word tokens in P and D. | Shared vocabulary. No predefined word list. |
 | `sentence_alignment_contact_score` | Largest entry in the sentence comparison matrix. | Strongest local connection between any prompt unit and draft unit. |
 | `sentence_alignment_coverage_score` | Mean of the maximum in each prompt row. | Breadth of engagement across the sampled prompt units. |
@@ -93,11 +103,18 @@ and coverage equal by construction.
 | `prompt_original_reply_middle_continuity` | `clip(S(Q,Rmid))` | Prompt contact through the sampled middle. |
 | `prompt_original_reply_ending_continuity` | `clip(S(Q,Rend))` | Prompt contact in the last sampled region, when available. |
 
-**Sampling.** Split on line breaks and whitespace after sentence-ending
-punctuation. Strip list markers and keep units of at least three words.
-`Q` embeds the first four qualifying prompt units together, or all available
-if fewer. For longer replies, sample the first two, central two and last
-two units. For up to six units, keep them in order. Embed sampled units
+**Sampling in profile 5.** Strip a leading list marker followed by whitespace
+on each line, then split on whitespace after sentence-ending punctuation.
+Keep units containing a letter or number, including one-word constraints,
+decimals and signed values. Remove a trailing period. Symbol-only lines
+are absent from sentence measurements. A leading number followed by a
+period and space can be ambiguous with a list marker.
+
+For each side take all units up to six. For longer texts take the first
+two, central two and last two. Read `sample_counts.prompt_total` and
+`reply_total` alongside `prompt` and `reply` to identify unsampled units.
+`Q` embeds the sampled prompt units joined with newlines. Whole-text
+contact still uses both original texts. Embed sampled units
 1–2, 3–4 and 5–6 separately as `Ropen`, `Rmid` and `Rend`. A block may
 contain a single unit. Empty blocks are unavailable. A three-unit draft
 has an opening and a middle only. These are block embeddings, distinct

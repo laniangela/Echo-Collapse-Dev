@@ -6,9 +6,9 @@ mean in a successful conversation. Use those distinctions to choose the
 mathematics. Decide when to flag a possible issue separately.
 
 These eight questions are design candidates. They can overlap. They are
-neither eight required scores nor eight types of failure. The [version 4
+neither eight required scores nor eight types of failure. The [version 5
 profile](DIAGNOSTICS.md#reading-the-running-profile) provides 14 intermediate
-differences and ten experimental interactions. The running adequacy rule still
+differences and 18 experimental interactions. The running adequacy rule still
 uses selected measurements and differences directly.
 
 ## Reading the inventory
@@ -44,7 +44,8 @@ the assistant ignored a change.
 
 The [persistence reading](DIAGNOSTICS.md#persistence-across-a-change-of-request)
 asks a narrower question. Does the repeated draft also resemble the old
-request more than the new one? A repeated answer unrelated to either
+request more than the new one after clipping both similarities to [0, 1]?
+The older match must be positive. A repeated answer unrelated to either
 request scores zero here. Inspect answer similarity separately.
 
 **Movement in the same direction.** When both texts change, does the
@@ -103,9 +104,16 @@ appropriate in one case and unhelpful in the other. The second prompt
 may even match the prior answer more closely. This is a direct limit on
 interpreting similarity as dependency or stagnation.
 
-Keep this as **context** until a measure can distinguish added information
-from paraphrase. The existing inputs cannot establish conversational
-advancement. Unlike question 2, this asks about the previous answer as a
+**Implemented as shared reference.** For each delivered answer Fᵢ,
+take the lower of the two signed similarities S(P,Fᵢ) and S(D,Fᵢ).
+This is the highest level both reach. A strong match by one text cannot
+compensate for a weak match by the other. Keep the two turns separate.
+For example, matches of (0.9, 0.2) to F₁ and (0.1, 0.8) to F₂ give
+0.2 and 0.1. Taking the best match for each text first would give a
+misleading 0.8. See the [running formulas](DIAGNOSTICS.md#shared-reference).
+
+The existing inputs cannot distinguish added information from paraphrase
+or establish conversational advancement. Unlike question 2, this asks about the previous answer as a
 shared reference, regardless of whether the requests repeat.
 
 ## Within a request and its draft
@@ -156,27 +164,187 @@ the request receives broad coverage. Both can be elevated in one reply.
 
 ### 6. Change in contact across exchanges
 
-**Question.** Is current prompt–draft contact lower than the contact in
-one or both preceding completed exchanges?
-
-**Stronger evidence of a sustained decline** requires two consecutive
-decreases. A single drop after stable contact describes an abrupt change.
-A rise after a drop describes a different trajectory. Keep the ordered
-contact values and both adjacent differences. With one prior exchange
-only a single change is observable.
-
-**Contrast.** Compare contact sequences 0.8 → 0.6 → 0.4 and
-0.8 → 0.3 → 0.4. The endpoints agree, but the second sequence ends in
-recovery. A switch from explanation to a short numerical answer can lower
+**Experimental implementation, interaction version 5.** Which changes can we describe across two completed
+exchanges and the current draft? Each prompt is paired with its own answer.
+Unlike the within-draft comparison below, the reference prompt changes.
+A switch from explanation to a short numerical answer can lower semantic
 contact while improving usefulness.
 
-Keep this as **context** unless a proposed interaction adds information
-beyond the two differences. Prior contact measures how earlier answers
-matched their own requests. It supplies no universal standard of quality.
+Read [the operands](DIAGNOSTICS.md#how-to-read-an-exchange) in time order.
+A₂ and A₁ measure contact with delivered replies. C measures contact with
+the current draft. Keep the signed cosines in [−1, 1]. Clipping would
+make a sequence such as −0.1 → −0.2 → −0.3 appear flat.
+
+| Historical question | Where to read the answer |
+|---|---|
+| Did contact deteriorate twice? | Positive `historical_contact_trend` |
+| Did a loss reverse? | `recovered_contact` |
+| Was even the strongest contact low? | `maximum_contact` |
+| Did prompt and reply contact increase twice? | Negative `historical_contact_trend` |
+| Did the two movements become less aligned? | `directional_agreement_loss` alongside the previous and current directional cosines |
+| Does the draft resemble an earlier request more? | The two signed differences T₁ − C and T₂ − C |
+
+A rising contact trend and increasing directional agreement answer
+different questions. The first compares the distance within each pair.
+The second compares how the two texts move between pairs.
+
+#### Deterioration and convergence
+
+**How much contact is lost on both steps? How much is gained on both?**
+A narrowing distance between each prompt and its answer is one defensible
+meaning of convergence. For unit vectors, squared distance is twice
+one minus contact. Rising contact therefore captures this narrowing
+exactly. It cannot establish that the participants agree on a goal.
+
+Use one signed trend for both questions. Reverse the signs of the
+[two running differences](DIAGNOSTICS.md#what-happened-before-the-current-draft)
+so positive means decline, as in the within-draft trend. Let
+`x = A₂ − A₁`, `y = A₁ − C` and `pos(z) = max(0, z)`.
+
+```text
+trend = pos(min(x, y)) − pos(min(−x, −y))
+```
+
+The smaller step is the change sustained across both transitions.
+The range is [−1, 1] because two steps in the same direction share
+a total span of at most two. A flat step or change of direction gives
+zero. A single large drop still appears in the adjacent differences.
+
+#### Recovery
+
+**How much of a previous loss has the draft regained?** Require a drop
+followed by a rise. Credit only the part of the rise that restores lost
+contact. A gain beyond the earlier level remains visible in C.
+
+```text
+recovered contact = pos(min(x, −y)) = pos(min(A₂, C) − A₁)
+```
+
+This amount ranges from 0 to 2. A peak followed by a drop gives zero.
+The question concerns recovery only, so a negative score for a peak
+would introduce a separate meaning.
+
+| A₂ → A₁ → C | Trend | Recovered contact | Interpretation |
+|---|---:|---:|---|
+| 0.80 → 0.60 → 0.40 | +0.20 | 0 | Two losses |
+| 0.80 → 0.30 → 0.40 | 0 | 0.10 | Same endpoints, partial recovery |
+| 0.80 → 0.30 → 0.80 | 0 | 0.50 | Full recovery |
+| 0.80 → 0.30 → 0.95 | 0 | 0.50 | Full recovery plus a further gain |
+| 0.30 → 0.60 → 0.80 | −0.20 | 0 | Two gains |
+| 0.40 → 0.40 → 0.80 | 0 | 0 | One gain |
+
+#### Persistent weak engagement
+
+**Is contact low even in the strongest exchange?** Inspect
+`max(A₂, A₁, C)`. The lower this upper bound, the stronger the evidence
+that all three values are low. The minimum would identify a single low
+point. The mean gives 0.20 for both 0.20 → 0.20 → 0.20 and
+0 → 0.60 → 0, obscuring the stronger middle exchange.
+
+This comparison adds level information to the differences. For example,
+three values of 0.20 and three values of 0.80 have identical changes.
+Unlike recurrence with weak contact, this question requires no repeated
+prompt or answer. Keep the maximum in cosine units and defer any judgment
+of weakness to calibration.
+
+#### Divergence of prompt and answer movements
+
+**Are changes in prompts and answers pointing in increasingly different
+directions?** A widening gap within prompt–answer pairs already appears
+as falling contact. Comparing movement directions asks a separate question.
+
+For each transition, take the cosine between the change in unit prompt
+vectors and the change in unit answer vectors. Subtract the newer cosine
+from the older one. A positive difference means less directional agreement.
+The existing movement interaction scales a dot product by four, so it can
+shrink even when directions stay fixed and only step lengths change.
+Direction is undefined for a zero step and unstable for very small steps.
+
+**Historical context only.** The console and stateless
+review already use the two prior prompts and delivered replies. Two
+cross comparisons in interaction version 5 reuse those vectors without
+another embedding request.
+
+| Comparison | Meaning |
+|---|---|
+| S(P₁,F₂) | How closely did the latest completed request resemble the answer immediately before it? |
+| S(P₂,F₁) | How closely did the latest delivered answer resemble the preceding turn's request? |
+
+Each cross term holds one endpoint fixed while the other moves. Both
+contribute to the older displacement dot product. Only their sum is
+needed for direction. Keep them separate when inspecting the pairings.
+Using the [profile notation](DIAGNOSTICS.md#how-to-read-an-exchange),
+
+```text
+older = (A₁ + A₂ − S(P₁,F₂) − S(P₂,F₁)) / (2 √((1 − U₁₂)(1 − R₁₂)))
+newer = (C + A₁ − S(P,F₁) − T₁) / (2 √((1 − U₁)(1 − S(D,F₁))))
+loss of directional agreement = older − newer
+```
+
+Each cosine ranges from −1 to 1 and the change from −2 to 2. Preserve
+both cosines. A change of zero could mean consistently parallel or
+consistently opposing movements. EC evaluates the expanded formulas above.
+Cosines within eight floating-point units of one are treated as zero
+movement to allow for rounding. Near-zero steps remain sensitive to noise.
+Require compatible semantic embeddings for all six texts. Missing deliveries, hash fallbacks and zero
+displacements leave the change unavailable. An exact repeat still has a
+recurrence measurement. Never substitute an earlier draft for a delivery.
+
+A counterexample uses five mutually perpendicular unit vectors. Assign
+P₂, P₁, F₁, P and D to distinct vectors. Let F₂ equal P₁ in one history
+and −P₁ in another, with earlier drafts equal to deliveries. Before interaction
+version 5, the profile was identical in both cases. The older movement cosine is −0.50
+in the first and +0.50 in the second. The newer cosine is zero in both.
+The first cross pair now distinguishes those histories. To isolate
+the other cross term, assign P₂, P₁, F₂, P and D to distinct vectors
+and vary F₁ between P₂ and −P₂. The second cross pair distinguishes these histories.
+
+**What the extra history contributes.** For a fixed history, subtracting
+the newer cosine from the same older value cannot improve the ranking
+of alternative drafts over the newer cosine alone. The benefit is the
+ability to describe a change across transitions. For example, if the
+first answer anticipates the second topic, the older movement can be
+poorly aligned even when the two most recent answers are appropriate.
+
+An offline check used six invented three-turn sequences about capitals,
+acronyms, chemical symbols, polygons, translation and Git commands.
+Both MiniLM-L6-v2 and BGE-base-en-v1.5 showed greater loss in all six
+cases when the last answer reused the preceding answer with a small
+addition. Both also showed greater loss in all six cases when a correct
+full answer was shortened to its essential value. A wrong value in the
+right sentence pattern gave inconsistent results. Changing only the
+first answer to anticipate the second topic shifted all six changes
+toward greater agreement in both models, with the newer cosine fixed.
+
+These controls support measuring a change in direction. They also show
+why a change in format can confound that reading. Compare against the
+newer cosine alone on varied conversations before considering any role
+in adequacy. The examples supply no threshold or estimate of accuracy.
+
+#### Historical context dependence
+
+**Does the draft resemble an earlier request more than the current one?**
+Keep the existing `T₁ − C` and `T₂ − C` separately with their operands.
+A positive second difference and negative first difference can describe
+a requested return to an earlier topic. Even two positive differences
+can occur when all three similarities are small. These measurements
+establish relative similarity. Causal dependence remains unresolved.
+
+#### Decision for historical comparisons
+
+Use trend, recovered contact and maximum contact to describe context. Require all three observations for each summary.
+With one completed exchange, preserve the available single change.
+A missing delivery leaves its slot empty. Never substitute a draft.
+
+Trend and recovery summarize the existing differences. Maximum contact
+also uses the absolute levels. Test whether reviewers
+can distinguish the cases above more reliably with
+the summaries than with the ordered observations alone. Count each
+relationship once and keep historical context outside intervention decisions.
 
 ### Five readings of contact within a draft
 
-**Experimental implementation.** Interaction version 4 summarizes these
+**Experimental implementation.** Interaction version 4 introduced a summary of these
 five patterns in three readings. The original block similarities and
 adjacent differences stay visible. These readings do not enter the
 adequacy rule, correction prompt or delivery decision.
@@ -304,7 +472,7 @@ cutoffs. The regional measurements came later.
 | Third | Within-draft contact | Compare minimum contact, trend and reversal with the original ordered observations. |
 | Context | Shared reference and historical contact (3, 6) | Factor 5 motivates examining prompt–reply relationships. Neither advancement nor worsening quality follows from similarity alone. |
 
-The 21 conversation-derived signals and two delivered-reply similarities
+The 21 conversation-derived signals and six delivered-reply similarities
 do not establish factual accuracy, agreement, pressure or user intent.
 The study's stance and prototype-dependent findings do not justify adding
 word lists or prototype scores. Token overlap remains useful for inspecting

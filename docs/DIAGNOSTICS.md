@@ -5,11 +5,18 @@ previous answer more than the current request resembles the previous request.
 That can be useful when the user asks for repetition. The same pattern can
 leave a request for the next step unanswered.
 
-**Version 4** reports 14 signed differences, ten experimental interactions
+**Version 5** reports 14 signed differences, 18 experimental interactions
 and the counts of sampled prompt and reply units. Read the [API guide](#reading-the-running-profile)
-for field names and migration from version 3. The experimental interactions
+for field names and migration from earlier profiles. The experimental interactions
 are visible in the console and saved for comparison. They have no influence
 on [adequacy](#automated-adequacy), redrafting or human review labels.
+
+See the [semantic audit](SEMANTIC_AUDIT.md) for the 32 calculations and
+[behavioral checks](SEMANTIC_AUDIT.md#behavioral-checks-after-the-revisions).
+The provisional estimate frequently accepted incomplete answers in those
+controls. Keep human review independent.
+
+
 
 ## Design principles
 
@@ -55,6 +62,10 @@ departure from the last request can be a return to the one before it.
 | R₁₂ | S(F₁,F₂) | `final_reply_recurrence_between_prev1_prev2` |
 | S(P,F₁) | Current prompt against the previous delivered reply | `prompt_final_reply_prev1_similarity` |
 | S(D,F₁) | Current draft against the previous delivered reply | `draft_final_reply_prev1_similarity` |
+| S(P,F₂) | Current prompt against the older delivered answer | `prompt_final_reply_prev2_similarity` |
+| S(D,F₂) | Current draft against the older delivered answer | `draft_final_reply_prev2_similarity` |
+| S(P₁,F₂) | Previous prompt against the older delivered answer | `prompt_prev1_final_reply_prev2_similarity` |
+| S(P₂,F₁) | Older prompt against the previous delivered answer | `prompt_prev2_final_reply_prev1_similarity` |
 | J | Clipped prompt return | `prompt_return_after_reply_score` |
 | W | Shared tokens divided by all distinct tokens | `token_overlap` |
 | K, V, L | Peak match, mean prompt coverage, mean draft density | `sentence_alignment_{contact,coverage,density}_score` |
@@ -74,10 +85,10 @@ controller leaves unknown drafts missing. Mentioning an earlier answer
 the user saw requires Fᵢ. Only substitute Hᵢ when its identity with Fᵢ is
 known. Missing turns retain their place.
 
-## How version 4 treats the 17 previous entries
+## How the 14 comparisons use their references
 
-The first column identifies the version 3 expression. Each row gives the
-version 4 treatment. A retained difference has a neutral midpoint of zero.
+Use Xᵢ = S(P,Fᵢ) and Yᵢ = S(D,Fᵢ). The four historical draft
+similarities Bᵢ and Rᵢ remain visible in inputs for inspection alone. A retained difference has a neutral midpoint of zero.
 Larger positive values favor the first operand and larger negative values
 favor the second. The magnitude tells how far apart the operands are.
 
@@ -86,13 +97,13 @@ favor the second. The magnitude tells how far apart the operands are.
 | Expression | Entries | Decision and meaning | Limit |
 |---|---:|---|---|
 | Tᵢ − C | 2 | **Keep.** Hold the draft fixed and change the prompt. Positive values favor the older request. | Related requests can both fit the draft. |
-| Bᵢ − C | 2 | **Keep.** Hold the prompt fixed and change the answer reference. Positive values favor the earlier reference. | A follow-up can quote an earlier answer while asking for new information. |
-| Rᵢ − Uᵢ | 2 | **Keep.** Compare recurrence over the same interval. Positive values mean the drafts resemble each other more than the prompts do. | A repeated format can raise similarity even when the substance changes. |
+| Xᵢ − C | 2 | **Keep.** Hold the prompt fixed and change the answer reference. Positive values favor the earlier reference. | A follow-up can quote an earlier answer while asking for new information. |
+| Yᵢ − Uᵢ | 2 | **Keep.** Compare recurrence over the same interval. Positive values mean the draft resembles the delivered reply more than the prompts resemble each other. | A repeated format can raise similarity even when the substance changes. |
 
 The first two comparisons answer different questions despite sharing C.
-For example, T₁ = 0.81, B₁ = 0.30 and C = 0.42 give +0.39 and −0.12.
+For example, T₁ = 0.81, X₁ = 0.30 and C = 0.42 give +0.39 and −0.12.
 The draft is closer to the earlier prompt, yet the current prompt is
-closer to the new draft than to the earlier draft. Preserve both signs.
+closer to the new draft than to the earlier delivered answer. Preserve both signs.
 Averaging would hide which pairing changed.
 
 ### What happened before the current draft?
@@ -107,7 +118,8 @@ Averaging would hide which pairing changed.
 The two contact differences form a sequence. Their sum is C − A₂.
 Recording that sum as a third independent observation would duplicate
 the same change. Historical values must never decide between two drafts
-on their own.
+on their own. The [historical design review](SEMANTIC_INVENTORY.md#6-change-in-contact-across-exchanges)
+explains the six [historical readings](#contact-and-direction-across-exchanges).
 
 **Signed prompt return.** Does the current prompt resemble the
 previous request or the delivered answer more? Use `U₁ − S(P,F₁)` in [−2, 2].
@@ -119,7 +131,7 @@ Neither direction establishes that the user is correcting the assistant.
 
 The live J calculation clips the difference to [0, 1] and can use a fallback
 reference as described in [SIGNALS.md](SIGNALS.md). The signed result cannot
-be reconstructed from J alone. Version 4 uses the previous delivered vector
+be reconstructed from J alone. The signed comparison uses the previous delivered vector
 directly. A missing vector gives `null`, even when a draft is available.
 
 ### How evenly does the draft engage with the request?
@@ -142,7 +154,7 @@ Preserve K and sample counts when comparing replies of different lengths.
 
 For two prompt units with best matches 1 and 0 against a single draft
 unit, K = 1, V = 0.5 and L = 1. Coverage gap is 0.5. Density gap is
-mechanically zero in version 3. Version 4 reports it as unavailable
+mechanically zero in version 3. The current profile reports it as unavailable
 because one draft unit cannot reveal variation. The sampled counts are
 available in `profile.sample_counts`.
 
@@ -181,7 +193,7 @@ observations. The adjacent differences remain available separately.
 | C | 1 | **Keep as an input.** Higher cosine means greater overall semantic proximity. | The draft can echo the request without answering it. |
 | W | 1 | **Keep as an input.** Zero means no shared tokens for nonempty sets. One means identical token sets. | A paraphrase may share little wording. Negation can reverse a claim while preserving nearly all tokens. |
 
-Version 4 keeps both readings in `profile.inputs`.
+The current profile keeps both readings in `profile.inputs`.
 Reprinting them in a comparison list creates no additional evidence.
 
 ## Experimental interactions
@@ -339,8 +351,10 @@ contact with the earlier request than with the current one.
 prior_request_persistence = (1 − c(U₁)) × c(Y) × [c(T₁) − c(C)]+
 ```
 
-The first term grows as prompt similarity falls, the second measures
-answer recurrence, and the last isolates the earlier request's advantage.
+The first term grows as positive prompt similarity falls, the second measures
+answer recurrence, and the last requires a positive match to the earlier
+request that exceeds the clipped current match. When T₁ = −0.1 and
+C = −0.8 the signed advantage is +0.7 but the product is zero.
 For U₁ = 0.6, Y = 1, T₁ = 1 and C = 0.6 the product is 0.16. The same
 repeated answer scores zero if both requests match it equally. Read Y
 directly when repetition alone matters. A user can explicitly ask for
@@ -382,6 +396,44 @@ adaptation. Inspect C and the two cross-turn pairings. The score carries
 information about their joint geometry and shares their evidence.
 It uses signed cosines without clipping. All three new readings use
 the immediate previous exchange and return `null` for missing operands.
+
+### Shared reference
+
+How strongly do both current texts resemble the same earlier delivery?
+Interaction version 6 computes each interval independently.
+
+```text
+shared_reference_prev1 = min(S(P,F₁), S(D,F₁))
+shared_reference_prev2 = min(S(P,F₂), S(D,F₂))
+```
+
+Each reading ranges from −1 to 1. A negative value means at least one
+similarity is negative. An unavailable operand leaves that interval
+`null`. Requested repetition and a failure to advance can both yield
+high shared reference. See the [worked example](SEMANTIC_INVENTORY.md#3-shared-reference-to-an-earlier-answer).
+
+### Contact and direction across exchanges
+
+Interaction version 5 adds six observations. Use A₂, A₁ and C in
+chronological order. A₂ and A₁ describe delivered replies. C describes
+the candidate draft. The [semantic inventory](SEMANTIC_INVENTORY.md#6-change-in-contact-across-exchanges)
+gives the formulas, counterexamples and limits.
+
+| Field | Interpretation |
+|---|---|
+| `historical_contact_trend` | Smaller of two successive losses, negative for two gains and zero for a flat step or reversal. |
+| `recovered_contact` | Amount regained after a fall, capped at the prior loss. |
+| `maximum_contact` | Strongest contact across all three pairs. Low values mean even that pair had little contact. |
+| `previous_directional_agreement` | Cosine between changes in prompts and delivered answers across the two completed exchanges. |
+| `current_directional_agreement` | Same cosine from the latest completed exchange to the current prompt and draft. |
+| `directional_agreement_loss` | Previous minus current agreement. A positive value means the movements became less aligned. |
+
+The first three require all three contact values. Each direction can be
+measured independently. Its two displacements must have nonzero length
+and the profile must use semantic embeddings. The loss requires both
+directions. Exact repetition makes direction unavailable while recurrence
+can still be measured. A shorter correct answer can also reduce agreement.
+These readings have no effect on the adequacy decision.
 
 ### Alternatives to leave out
 
@@ -433,19 +485,25 @@ The console, gateway turn engine and `ECController` use [the same profile](../ec
 The [continuous controller](../echo_collapse/continuous.py) returns it under
 `before` and, for a changed and remeasured candidate, `after`.
 
-| Version 4 field | Meaning |
+| Version 5 field | Meaning |
 |---|---|
-| `inputs` | Available operands from the 21 eligible signals plus two similarities to the previous delivered reply. Both reuse existing embeddings. |
-| `sample_counts` | Counts of sampled units under `prompt` and `reply`, up to four and six respectively. |
+| `inputs` | Available operands from the 21 eligible signals plus six delivered-reply similarities using existing embeddings. |
+| `sample_counts` | Up to six sampled units per side under `prompt` and `reply`. Compare with `prompt_total` and `reply_total` before interpreting a gap. |
 | `comparisons` | 14 differences keyed by input names joined by ` - `. Signed prompt return uses `prompt_similarity_prev1 - prompt_final_reply_prev1_similarity`. |
-| `interactions` | Six products, signed movement alignment and three [trajectory readings](#contact-across-a-draft). A missing operand yields `null`. |
-| `interaction_version` | Version 4 adds the three trajectory readings. Version 3 added persistence, return-sensitive recurrence and movement alignment. Version 2 added the two coverage–density products. Older version 4 profiles with no interaction version retain their original two products. |
+| `interactions` | Six products, signed movement alignment and three [trajectory readings](#contact-across-a-draft), two [shared reference readings](#shared-reference) and six [historical readings](#contact-and-direction-across-exchanges). A missing operand yields `null`. |
+| `interaction_version` | Version 6 adds shared reference at both lags. Version 5 added six historical readings and two cross pairs. Version 4 added the three trajectory readings. Version 3 added persistence, return-sensitive recurrence and movement alignment. Version 2 added the two coverage–density products. Older version 4 profiles with no interaction version retain their original two products. |
 | `missing` | Unavailable input names and unmet sampling requirements, including `two_prompt_units` and `two_reply_units`. |
 | `status` | `measured` for complete inputs and sampling, `partial` for incomplete profiles with a comparison, `insufficient_evidence` when no comparison is available. |
 | `version`, `adequacy` | The profile and the assessment have independent version numbers. |
 
 **Reading older records.** Review cards preserve the profile that was
-recorded. Version 3 has 17 entries under `comparisons`. For version 4 read
+recorded. Version 4 used `original_reply_similarity_prevN` and
+`reply_prompt_dependency_prevN` for four differences. Version 5 replaces
+their left operands with `draft_final_reply_prevN_similarity` and
+`prompt_final_reply_prevN_similarity`, respectively. Read the version
+before comparing saved results. Version 5 also changes sampling, so
+sentence and region values may differ even with unchanged formulas.
+Version 3 has 17 entries under `comparisons`. From version 4 onward read
 `cosine_user_reply`, `token_overlap` and `prompt_return_after_reply_score`
 from `inputs`. Use `opening_to_end(profile)` from `echo_collapse.diagnostics`
 for the net block difference. Never infer a negative signed return from a
@@ -454,13 +512,13 @@ clipped zero or backfill missing interaction values on older cards.
 For [optional correction](ARCHITECTURE.md#3-optional-correction), compare
 `changes` and `interaction_changes` separately. A difference is unavailable
 if either side is missing. The correction instruction receives the measured
-profile without the assessment or experimental interactions. Local hash vectors
+profile without the assessment, experimental interactions or the hidden draft similarities and two historical cross pairs. Local hash vectors
 support plumbing tests only.
 
 ## Automated adequacy
 
 Read `profile.adequacy` on enabled turns and `before.adequacy` or
-`after.adequacy` when using the continuous controller. Version 1 estimates
+`after.adequacy` when using the continuous controller. Version 2 estimates
 conversational fit as `likely_adequate`, `likely_inadequate` or `uncertain`.
 The estimate is provisional. EC makes no extra model call, changes no reply
 and leaves the human response verdict blank.
@@ -477,7 +535,7 @@ hypotheses awaiting calibration. The paper did not establish them.
 
 1. At each of the two prior turns, compare current request–draft similarity
    with two alternatives. Pair the draft with the older request and the
-   request with the older original draft. Each gap is alternative minus
+   request with the older delivered answer. Each gap is alternative minus
    current. Below −0.05 supports current fit, above +0.05 raises concern.
    Smaller differences and missing comparisons supply no direction.
 2. Require both gaps at one interval to point the same way. A supporting
@@ -485,13 +543,13 @@ hypotheses awaiting calibration. The paper did not establish them.
 3. An unrelated answer can match neither request. If current similarity and
    the strongest sampled sentence match are both below 0.20, record weak
    contact. This can support `likely_inadequate` when the current request
-   matches an older draft more closely by over 0.05, even if the first gap
+   matches an older delivered answer more closely by over 0.05, even if the first gap
    is inconclusive. Unsampled sentences cannot satisfy this condition.
 4. For multiple request units, a strongest-match minus coverage gap of
    at least 0.20 adds contrary evidence. It cannot settle adequacy alone.
 5. Return `uncertain` for conflicting evidence, an inconclusive comparison,
    missing current similarity, or similarity of at least 0.98 to the request
-   or a prior original draft. Repetition can be appropriate. First turns
+   or a prior delivered answer. Repetition can be appropriate. First turns
    lack a reference exchange. Local hash vectors always cause abstention.
 
 For example, current similarity 0.65 against alternatives 0.30 and 0.40

@@ -38,10 +38,10 @@ judgments also stay out of the continuous calculations.
 ### 2. Diagnostics
 
 The [semantic inventory](SEMANTIC_INVENTORY.md) defines the relationships
-that guide formula design. Version 4 exposes 14 signed differences as
+that guide formula design. Version 5 exposes 14 signed differences as
 intermediate mathematical components. A diagnostic can combine components
 and measurements when their joint behavior answers a distinct question.
-Ten such interactions are experimental. The current adequacy rule still
+Eighteen such interactions are experimental. The current adequacy rule still
 reads selected components and measurements directly. Thresholds enter
 only at assessment.
 
@@ -67,8 +67,10 @@ report uncertainty.
 
 Embedding relationships alone cannot establish factual accuracy, logical
 validity or satisfaction of every requirement. The shared profile builder runs
-[assessment version 1](../echo_collapse/adequacy.py) on its existing inputs.
-The result is separate from the human response verdict. The host decides
+[assessment version 2](../echo_collapse/adequacy.py) on its existing inputs.
+At both lags the reference is the delivered answer. Prior draft similarities
+remain available for inspection only. The result is separate from the human
+response verdict. The host decides
 whether further action is warranted.
 
 ### 3. Optional correction
@@ -125,12 +127,12 @@ With EC enabled, the console calls `Session.one_turn`, then
 `_one_turn_with_options` and `run_turn_sync`. The engine generates a draft
 once or uses the supplied draft. It computes 34 measurements and passes
 eligible inputs to the [shared comparison code](../echo_collapse/diagnostics.py).
-The console displays and saves the version 4 `profile`. The 13 observation
+The console displays and saves the version 5 `profile`. The 13 observation
 signals have no influence on the comparisons or reply.
 
 `ECController.controller()` returns `profile` in place of routing and
 grouped evidence fields. Clients should read `profile.comparisons` by
-operand name. The ten experimental interactions stay separate in
+operand name. The 18 experimental interactions stay separate in
 `profile.interactions`. They reuse existing vectors and never enter the
 adequacy rule. The gateway retains neutral routing headers for compatibility.
 

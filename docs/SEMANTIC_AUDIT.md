@@ -1,0 +1,238 @@
+# Semantic audit of the 32 profile calculations
+
+## Current outcome
+
+[Profile 5](DIAGNOSTICS.md#reading-the-running-profile) and adequacy 2
+implement the four delivered-answer substitutions from the original audit.
+The fifth revision clarifies that prior-request persistence requires a
+positive match to the prior prompt after clipping. Its arithmetic stays
+unchanged. The [sampling rules](SIGNALS.md#embedding-comparisons) now
+retain short instructions and quantities, include the end of long prompts,
+and report sampled and total counts. No decision threshold changed.
+
+Repeating the 2,500-profile arithmetic check with delivered references
+gave a maximum absolute difference below 10⁻¹². Of 27 input fields, 19
+feed comparisons and 19 feed interactions, with 21 distinct inputs across
+both. Four prior draft similarities, clipped prompt return and token
+overlap remain available for inspection. See the original review below
+for the earlier input counts and the rationale for changing references.
+
+### Behavioral checks after the revisions
+
+Used 24 ordered combinations of two related requests across 12 topics,
+reversing their order within each topic. For each combination the stateless
+controller evaluated nine variants with each of two cached local embedding
+models. This gives 216 cases per model. The variants share text and history.
+They are controlled probes with expected behavior defined by construction.
+They do not estimate accuracy on independent conversations.
+
+- Compare a complete two-part answer with a paraphrase of its first part
+  replacing the second. Separately replace the first answer with a wrong
+  value. Keep two reply units in each case.
+- Following a partial delivery, repeat the request with the same partial
+  answer or with a completed one. Also request an exact repeat with and
+  without quoting the previous answer.
+- Change the request and either keep the old reply or answer the new request.
+- As an additional invariance check, vary the hidden draft on the complete
+  cases between absent, the current prompt and the current answer. The
+  tested scores and estimates remained identical.
+
+For each row below, pool 24 target examples with 24 controls. Select the
+24 largest scores. Each cell counts targets selected out of 24. There were
+no ties at the selection boundary. This ranking comparison sets no cutoff.
+
+| Target versus control | Formula | BGE-base-en-v1.5 | all-MiniLM-L6-v2 |
+|---|---|---:|---:|
+| Omission versus complete | Raw coverage gap | 20 | 22 |
+| Same | Whole-text contact × gap | 20 | 22 |
+| Same | Whole-text contact × peak × gap | 20 | 22 |
+| Same | Density × gap | 20 | 22 |
+| Unwanted versus requested repeat | Recurrence with weak contact | 12 | 21 |
+| Same | Recurrence with prompt return | 20 | 20 |
+| Unwanted versus explicitly quoted repeat | Either recurrence product | 24 | 24 |
+| Unwanted repeat versus completed answer | Recurrence with weak contact | 17 | 18 |
+| Same | Recurrence with prompt return | 15 | 15 |
+
+**Coverage decision.** Prefer the raw gap as the baseline. The extra
+weights did not improve the number of omissions found at equal review
+volume. All four gave higher scores to the omission within 22 of 24
+pairs with BGE and 23 with MiniLM. Keep density weighting for its narrower
+question about selective engagement in a focused reply. Keep the older
+whole-text product experimental pending independent evidence.
+
+**Recurrence decision.** Retain both as alternatives. Prompt return helped
+BGE distinguish requested repeats, but its ranking worsened against a
+completed answer on both models. Do not combine the two as votes.
+Prior-request persistence ranked the stale answer higher in all 24 topic
+changes on each model.
+
+**Assessment limitation.** Both models labeled all 24 complete replies
+likely adequate. BGE also gave this estimate to all 24 omissions and all
+24 wrong-value controls. MiniLM did so for 11 omissions and 21 wrong
+values. The remaining omissions and wrong values were uncertain. Every
+exact repeat was uncertain, including requested repeats. The estimate
+cannot certify completeness or correctness. Keep it provisional. Before
+selecting thresholds, use independently reviewed conversations separated
+by topic and embedding model, with a held-out evaluation set.
+
+## Original review of profile 4
+
+The following findings describe profile 4, interactions 6 and adequacy 1
+before the revisions above. They compare the
+[implementation](../echo_collapse/diagnostics.py) against the
+[semantic inventory](SEMANTIC_INVENTORY.md). Use the current guide for field names.
+
+**Fix the evidence before calibrating thresholds.** The largest risks are
+using an unseen draft to interpret a user's follow-up and losing meaningful
+text before measuring sentence coverage. Both can change the evidence
+available to [adequacy](../echo_collapse/adequacy.py). None of the 18
+interactions enters that decision.
+
+Of the 32 calculations, keep 17 for their stated meanings, retain eight
+as context, revise the use or description of five and compare two with
+simpler alternatives. No calculation warrants removal solely on the
+evidence below.
+
+## Two priorities
+
+1. **Separate the conversation from drafting history.** Hold the visible
+   exchange fixed. In tests with orthogonal unit vectors a, b, c, let the
+   previous prompt and delivery both be c, the current prompt a and the
+   draft 0.6a + 0.8b. Changing only the previous hidden draft from c to a
+   moved the estimate from `likely_adequate` to `uncertain`. All 18
+   interactions stayed identical. The user's similarity to the hidden
+   draft rose from 0 to 1. The [assessment](../echo_collapse/adequacy.py)
+   treats that as competing evidence. For a user-visible fit assessment,
+   compare with actual deliveries and test near-copy detection against
+   those same deliveries. Preserve draft comparisons for generation analysis.
+   If a delivery is unavailable, leave the corresponding evidence missing.
+2. **Preserve meaningful sentence content.** The
+   [unit extractor](../echo_collapse/metrics.py) strips digits at both ends.
+   “Set retries to 3.” and “Set retries to 5.” both become “Set retries to”.
+   “Use TLS. Log errors. Return JSON.” produces no eligible units. A fifth
+   qualifying instruction falls outside the prompt sample. This affects
+   the two sentence gaps, three coverage products, sampled blocks and their
+   summaries. Whole-text embeddings still receive the original text.
+   Test preservation of quantities, short constraints and list markers
+   separately. Show when a sample omits instructions. Recheck results by
+   unit count before reusing any boundary.
+
+## Reading the decisions
+
+**Keep** means the calculation answers the stated narrow question.
+**Context** means it describes a reference, summary or control that should
+remain available for interpretation. **Revise** identifies a mismatch in
+use, wording or input selection. **Compare** calls for a simpler baseline
+before retaining the extra weighting. None establishes a defect on its own.
+
+Use the [exact operand names](DIAGNOSTICS.md#how-to-read-an-exchange).
+P and D are the current prompt and draft. Subscripts 1 and 2 count turns
+back. H is an earlier draft reference, F a delivered reply. C is current
+contact, A historical contact, U prompt recurrence, R draft recurrence,
+T draft similarity to an earlier prompt and B prompt similarity to an
+earlier draft. Xᵢ = S(P,Fᵢ) and Yᵢ = S(D,Fᵢ). K, V and L are peak,
+coverage and density. O, M and E are sampled block contacts.
+
+## Fourteen intermediate comparisons
+
+The rows follow the code order. Five differences contribute directly
+to the provisional estimate, rows 1–3 and 13–14. The near-copy check
+uses raw draft similarities independently of rows 8–9.
+
+| # | Expression | Decision and meaning | Contrast or limitation |
+|---|---|---|---|
+| 1 | T₁ − C | Keep. Does D favor the preceding request? | Repeating the requested instructions can give a positive result. |
+| 2 | T₂ − C | Keep. Does D favor the older request? | A return after a detour can make this positive while row 1 is negative. Preserve both signs. |
+| 3 | K − V | Keep. Average shortfall of request units from the best match. | Uniformly poor and uniformly strong matches both give zero. Require two prompt units and inspect K. |
+| 4 | K − L | Keep. Average shortfall of reply units from the best match. | A useful example can widen the gap. Require two reply units. |
+| 5 | O − M | Keep. Loss from the opening to the next sampled block. | With only three units the middle is already the last sampled passage. |
+| 6 | M − E | Keep. Loss from the middle to the ending. | A negative result can be continued improvement. Recovery also requires an earlier loss. |
+| 7 | U₁ − X₁ | Keep. Which previous text does P resemble more? | Equal high matches and equal low matches tie. Quoting the answer to dispute it can favor X₁. |
+| 8 | R₁ − U₁ | Revise conversational use. This compares draft recurrence with prompt recurrence. | When a prior draft was replaced, use Y₁ − U₁ to ask about persistence of what was shown. |
+| 9 | R₂ − U₂ | Revise conversational use. Keep the two-turn draft comparison for generation analysis. | Use Y₂ − U₂ for the delivered reference. A template can recur across different tasks. |
+| 10 | R₁₂ − U₁₂ | Context. Did the previous two deliveries recur more than their prompts? | Invariant across candidate drafts. A stable requested format can raise it. |
+| 11 | A₁ − A₂ | Context. Change in contact across completed exchanges. | A different task can change the expected similarity. This is the baseline for row 12. |
+| 12 | C − A₁ | Keep. Current draft contact relative to the last delivery. | A concise value can lower contact. Adding row 11 gives C − A₂ exactly. |
+| 13 | B₁ − C | Revise assessment use. How closely does P match H₁ versus D? | X₁ − C asks about the answer the user saw. The hidden-draft example above changes this row. |
+| 14 | B₂ − C | Revise assessment use. Preserve the older lag separately. | Use X₂ − C for user-visible history. A request can refer back two turns without referring to the last one. |
+
+Rows 8, 9, 13 and 14 remain valid for their draft-specific meaning.
+The proposed delivery versions reuse available inputs. If Hᵢ equals Fᵢ,
+the two versions coincide. Avoid counting both. A change in assessment
+references requires a separately versioned and tested decision.
+
+## Eighteen interactions
+
+The [formula guide](DIAGNOSTICS.md#experimental-interactions) defines the
+arithmetic. Each row below states what the result can support and what
+could defeat a broader reading.
+
+| # | Field | Decision and meaning | Contrast or limitation |
+|---|---|---|---|
+| 1 | `weighted_coverage_gap` | Compare. Uneven coverage with a strong peak and whole-text match. | The peak already bounds the gap. Compare K − V, clipped C times the gap and the full product. |
+| 2 | `recurrence_with_weak_contact` | Keep. Both texts recur with little positive contact in both exchanges. | Repeated correct short answers can score highly. A zero may come from any factor. |
+| 3 | `prior_request_persistence` | Revise the description to persistence with a **positive** prior match and clipped advantage. | T₁ = −0.1 and C = −0.8 give a signed advantage of 0.7 but zero product. Preserve row 1 of the comparisons. |
+| 4 | `recurrence_with_prompt_return` | Compare against interaction 2. Restricts recurrence to positive preference for the preceding prompt. | Quoting a mistaken answer can suppress this reading. It never exceeds interaction 2. |
+| 5 | `prompt_answer_movement_alignment` | Keep as movement weighted by both step lengths. | An unchanged answer and perpendicular movements both give zero. Inspect recurrence and direction separately. |
+| 6 | `minimum_contact` | Context. Lower bound across the three sampled blocks. | One weak block and three equally weak blocks can share a minimum. |
+| 7 | `two_step_trend` | Keep. Smaller change sustained through both steps, positive for losses. | A sharp drop then a plateau gives zero. Keep adjacent differences visible. |
+| 8 | `middle_reversal` | Keep. Signed depth of a dip or height of a peak. | A dip followed by an overshoot gets the same credit as a return to the starting level. |
+| 9 | `shared_reference_prev1` | Context. Weaker of the two current matches to F₁. | Requested repetition and failure to advance can have identical values. |
+| 10 | `shared_reference_prev2` | Context. Same test against F₂. | A strong prompt match to F₁ and draft match to F₂ do not establish a shared reference. |
+| 11 | `historical_contact_trend` | Keep as change in contact with each turn's own prompt. | Changing tasks can cause two successive losses. Increasing contact does not establish shared intent. |
+| 12 | `recovered_contact` | Keep. Amount of lost historical contact regained. | A peak and a monotonic rise both give zero. A return from a dip is required. |
+| 13 | `maximum_contact` | Context. Upper bound across three exchanges. | A low maximum supports consistently low contact. It cannot tell whether any task required high similarity. |
+| 14 | `previous_directional_agreement` | Context. Direction cosine for the older transition. | Fixed across drafts. No direction exists if a prompt or answer repeats exactly. |
+| 15 | `current_directional_agreement` | Keep with step lengths. Measures direction independent of magnitude. | Nearly stationary vectors can yield either extreme. A common departure can align unrelated destinations. |
+| 16 | `directional_agreement_loss` | Context. Decline in directional agreement between transitions. | For fixed history it reverses the ranking of interaction 15 exactly. Zero can mean consistently opposite movement. |
+| 17 | `density_weighted_coverage_gap` | Keep for uneven coverage in a focused draft. | One reply unit makes density equal to the peak. An unanswered preamble can raise the score. |
+| 18 | `coverage_weighted_density_gap` | Keep for uneven density alongside broad request coverage. | A useful explanation may be distant from the prompt. One prompt unit makes coverage equal to the peak. |
+
+## Where evidence overlaps
+
+- **Coverage.** For valid sentence matches, interaction 17 minus 18 is
+  exactly K × (L − V). If there is one reply unit, interaction 1 equals
+  clipped C times interaction 17. A repeated unit changes the average
+  without necessarily changing the information. Best matches [1, 0]
+  give a gap of 0.5. Duplicating the first gives 1/3 and duplicating the
+  second gives 2/3. Compare like sample counts.
+- **Movement.** Interaction 5 equals interaction 15 times both unit-vector
+  displacement lengths divided by four wherever direction exists.
+  Starting both texts at (1, 0), end the prompt at (1, 0.000001) and the
+  draft at (1, ±0.000001), normalizing each. Direction is approximately
+  +1 or −1 while the magnitude-sensitive score is about ±2.5 × 10⁻¹³.
+  Display the step sizes when interpreting direction. Do not count
+  direction, movement and their change as independent confirmations.
+- **Trajectories.** Within a reply, trend and reversal cannot both be
+  nonzero. Reversal equals median(O,M,E) − M. Historical recovery equals
+  the positive part of that same expression applied to A₂, A₁, C.
+  The first holds a sampled prompt fixed. The second changes prompts.
+  Reusing the mathematics does not make the two observations equivalent.
+
+## Verification and limits
+
+- Recomputed all 32 outputs on 2,500 synthetic profiles using normalized
+  eight-dimensional Gaussian vectors (NumPy seed 19), two prior drafts and
+  deliveries, 2–4 prompt units and 2–6 reply units. Compared against direct
+  vector displacements, sentence matrices and ordered contact values.
+  Largest absolute difference was below 10⁻¹². This tests implementation
+  consistency. Conversational accuracy remains unverified.
+- Removed each of 27 inputs in turn from a complete profile. The differences
+  required 20 distinct inputs, the interactions 19, with 25 in their union.
+  Token overlap and clipped prompt return remained observable only.
+  None of the 13 prototype-dependent signals enters these calculations.
+- Ran six invented two-part prompts through the stateless review path
+  with cached BGE-base-en-v1.5 and all-MiniLM-L6-v2 embeddings. Each had
+  a complete answer, a paraphrased first answer replacing the second,
+  and a separate control with a wrong first answer. All replies had two
+  units. The raw coverage gap, the gap weighted by whole-text contact,
+  interaction 1 and interaction 17 all rose on all six omissions in each
+  model. All four also rose on five wrong-answer controls with BGE and
+  four with MiniLM. The extra weights showed no advantage on this ordering
+  test. These six constructed examples cannot establish general accuracy,
+  a threshold or the superiority of any formula.
+- Next compare on held-out conversations with independent labels for
+  omissions, requested repetition, useful elaboration and changed tasks.
+  Include rewritten deliveries and missing drafts. Compare at equal
+  review volume and report missing values separately. Test the simpler
+  alternatives before promoting any interaction into the assessment.
