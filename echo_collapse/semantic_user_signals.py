@@ -39,18 +39,6 @@ _TASK_MISALIGNMENT_FEEDBACK_PROTOTYPES = [
     "Stop and answer the actual question I asked.",
 ]
 
-_DISSATISFACTION_PROTOTYPES = [
-    "That is not helping.",
-    "Those suggestions are not good enough.",
-    "That is it? Those are your suggestions?",
-    "I already tried that and need something better.",
-    "I need a more useful next step.",
-    "I have to do this myself, so give me the best self-service option.",
-    "There is not anything simpler?",
-    "These options are still too broad.",
-    "This is still not the kind of help I need.",
-]
-
 _RECAP_RESTATE_PROTOTYPES = [
     "Please say that again.",
     "Repeat the last step for me.",
@@ -82,7 +70,6 @@ class SemanticUserSignals:
         self._scope_vectors: list[list[float]] = []
         self._unresolved_vectors: list[list[float]] = []
         self._task_misalignment_vectors: list[list[float]] = []
-        self._dissatisfaction_vectors: list[list[float]] = []
         self._recap_vectors: list[list[float]] = []
         self._settled_state_vectors: list[list[float]] = []
 
@@ -91,7 +78,6 @@ class SemanticUserSignals:
             self._scope_vectors
             and self._unresolved_vectors
             and self._task_misalignment_vectors
-            and self._dissatisfaction_vectors
             and self._recap_vectors
             and self._settled_state_vectors
         ):
@@ -99,7 +85,6 @@ class SemanticUserSignals:
         self._scope_vectors = self.embedder(_SCOPE_CORRECTION_PROTOTYPES)
         self._unresolved_vectors = self.embedder(_UNRESOLVED_NEED_PROTOTYPES)
         self._task_misalignment_vectors = self.embedder(_TASK_MISALIGNMENT_FEEDBACK_PROTOTYPES)
-        self._dissatisfaction_vectors = self.embedder(_DISSATISFACTION_PROTOTYPES)
         self._recap_vectors = self.embedder(_RECAP_RESTATE_PROTOTYPES)
         self._settled_state_vectors = self.embedder(_SETTLED_STATE_PROTOTYPES)
 
@@ -123,12 +108,6 @@ class SemanticUserSignals:
             (cosine(user_embed, prototype) for prototype in self._task_misalignment_vectors),
             default=0.0,
         )
-
-    def dissatisfaction_score(self, user_embed: list[float] | None) -> float:
-        if user_embed is None:
-            return 0.0
-        self.ensure_vectors()
-        return max((cosine(user_embed, prototype) for prototype in self._dissatisfaction_vectors), default=0.0)
 
     def recap_restate_score(self, user_embed: list[float] | None) -> float:
         if user_embed is None:

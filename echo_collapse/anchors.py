@@ -77,18 +77,6 @@ class Anchors:
         texts = [a["text"] for a in self.items]
         self.vectors = self.embedder(texts) if texts else []
 
-    def nearest_distance(self, v: List[float]) -> float:
-        self.ensure_vectors()
-        if not self.vectors:
-            return 1.0
-        best = 1.0
-        for av in self.vectors:
-            c = cosine(av, v)
-            d = 1.0 - c
-            if d < best:
-                best = d
-        return best
-
     def top_k_mean_distance(self, v: List[float], k: int = 3) -> float:
         """Mean of the k smallest anchor distances. More stable than nearest alone."""
         self.ensure_vectors()

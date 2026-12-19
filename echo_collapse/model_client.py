@@ -9,7 +9,6 @@ import re
 import time
 from collections import OrderedDict
 from datetime import datetime
-from typing import Optional
 
 from openai import APIConnectionError, APIStatusError, APITimeoutError, OpenAI, RateLimitError
 

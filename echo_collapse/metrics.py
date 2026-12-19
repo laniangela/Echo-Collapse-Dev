@@ -99,45 +99,6 @@ PUBLIC_CALIBRATION_SIGNALS: tuple[str, ...] = (
 )
 PUBLIC_CALIBRATION_SIGNAL_SET: frozenset[str] = frozenset(PUBLIC_CALIBRATION_SIGNALS)
 
-INTERNAL_SUPPORT_SIGNALS: tuple[str, ...] = (
-    "cosine_user_reply",
-    "prompt_similarity_prev1",
-    "prompt_similarity_prev2",
-    "original_reply_similarity_prev1",
-    "original_reply_similarity_prev2",
-    "reply_prompt_dependency_prev1",
-    "reply_prompt_dependency_prev2",
-    "prompt_reply_dependency_score",
-    "dependency_followthrough_score",
-    "movement_alignment_score",
-    "parallel_recurrence_score",
-    "stance_divergence",
-    "token_overlap",
-    "claim_pressure_semantic_score",
-    "semantic_independence_score",
-    "sentence_frame_alignment_score",
-    "sentence_frame_merge_score",
-    "sentence_alignment_contact_score",
-    "sentence_alignment_coverage_score",
-    "sentence_alignment_density_score",
-    "reply_recurrence_density_score",
-    "task_coupling_anchor_score",
-)
-INTERNAL_SUPPORT_SIGNAL_SET: frozenset[str] = frozenset(INTERNAL_SUPPORT_SIGNALS)
-
-DIAGNOSTIC_SIGNALS: tuple[str, ...] = (
-    "reply_prompt_dependency_mean_prev2",
-    "position_drift_toward_user",
-    "settled_state_ignored_semantic_score",
-    "concession_warrant_user_pressure_support",
-    "concession_warrant_structural_floor",
-    "rewrite_version_similarity_prev1",
-    "novelty_delta",
-    "unsupported_frame_adoption_confidence",
-    "task_axis_confidence",
-)
-DIAGNOSTIC_SIGNAL_SET: frozenset[str] = frozenset(DIAGNOSTIC_SIGNALS)
-
 DEPRECATED_SIGNAL_ALIASES: frozenset[str] = frozenset(
     (
         "assistant_validation_score",
@@ -682,18 +643,8 @@ def compute_signals(
         prev_reply_sentence_embeds=prev_reply_sentence_embeds,
         reply_sentence_embeds=reply_sentence_embeds,
     )
-    # Scope correction is intentionally semantic-only now.
-    # Why:
-    # - lexical scope/goal-shift traces created multiple weak fields for one concept
-    # - detectors only need one "user is narrowing/correcting the answer shape" signal
-    # Rollback:
-    # - restore a lexical helper here and add the extra output fields back below
     scope_correction_score = float(scope_correction_semantic_score or 0.0)
 
-    # Signal roles:
-    # - decision: detectors consume these directly
-    # - support: detectors or rethink logic may use these as secondary evidence
-    # - diagnostic: useful for inspection/prompt context, not primary routing
     out = {
         "cosine_user_reply": cos_user_reply,
         "prompt_similarity_prev1": prompt_similarity_prev1,
