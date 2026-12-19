@@ -7,7 +7,5 @@ setup(
     install_requires=[
         "pyyaml>=6.0",
         "openai>=1.0",
-        "numpy>=1.26",
-        "scipy>=1.12",
     ],
 )
