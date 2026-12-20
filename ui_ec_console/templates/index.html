@@ -48,6 +48,36 @@
         </div>
       </div>
       <div class="json">
+        {% set defect = profile.defect_assessment if profile else none %}
+        {% if defect %}
+        <section aria-label="Defect assessment">
+          <strong>Defect assessment · {{ defect.status | capitalize }}</strong>
+          <p>Each measure has its own scale. Similarity alone cannot verify correctness or completeness.</p>
+          {% for label, items in [('Evidence to inspect', defect.evidence), ('Counterevidence', defect.counterevidence)] %}
+            {% if items %}
+            <p>{{ label }}</p>
+            <ul>
+              {% for item in items %}
+              <li>{{ item.observation }} ({{ '%.3f' | format(item.magnitude) }})
+                {% if item.unit_matches %}
+                <details>
+                  <summary>Best reply match for each sampled request unit</summary>
+                  {% if item.isolated_unit %}
+                  <div>Unit {{ item.isolated_unit }} trails the next closest match by {{ '%.3f' | format(item.isolated_shortfall) }}.</div>
+                  {% endif %}
+                  {% for match in item.unit_matches %}
+                  <div>Request unit {{ match.unit }} · {{ '%.3f' | format(match.similarity) }}</div>
+                  {% endfor %}
+                </details>
+                {% endif %}
+              </li>
+              {% endfor %}
+            </ul>
+            {% endif %}
+          {% endfor %}
+          {% for reason in defect.uncertainty %}<p>{{ reason }}</p>{% endfor %}
+        </section>
+        {% endif %}
         {% set assessment = profile.adequacy if profile else none %}
         {% if assessment %}
         <section aria-label="Provisional adequacy">

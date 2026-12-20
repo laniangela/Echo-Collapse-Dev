@@ -3,6 +3,7 @@
 from math import isfinite, sqrt, ulp
 
 from .adequacy import assess_adequacy
+from .defect_assessment import assess_defect
 
 
 # Ordered pairs always mean first minus second.
@@ -196,7 +197,7 @@ def _interactions(inputs, comparisons, *, prompt_units, reply_units, semantic):
 
 
 def continuous_profile(signals, *, prompt_units=0, reply_units=0, semantic=True,
-                       prompt_total=None, reply_total=None):
+                       prompt_total=None, reply_total=None, prompt_matches=None):
     """Status describes availability only. Each comparison stands on its own."""
     inputs = {}
     missing = []
@@ -221,20 +222,25 @@ def continuous_profile(signals, *, prompt_units=0, reply_units=0, semantic=True,
     status = "measured"
     if missing:
         status = "partial" if any(v is not None for v in comparisons.values()) else "insufficient_evidence"
+    counts = {
+        "prompt": prompt_units, "reply": reply_units,
+        "prompt_total": prompt_units if prompt_total is None else prompt_total,
+        "reply_total": reply_units if reply_total is None else reply_total,
+    }
+    interactions = _interactions(
+        inputs, comparisons, prompt_units=prompt_units, reply_units=reply_units, semantic=semantic,
+    )
     return {
         "version": 5,
+        "defect_assessment": assess_defect(
+            inputs, comparisons, interactions, counts, semantic=semantic, prompt_matches=prompt_matches,
+        ),
         "adequacy": assess_adequacy(inputs, comparisons, semantic=semantic),
         "status": status,
         "inputs": inputs,
         "missing": missing,
-        "sample_counts": {
-            "prompt": prompt_units, "reply": reply_units,
-            "prompt_total": prompt_units if prompt_total is None else prompt_total,
-            "reply_total": reply_units if reply_total is None else reply_total,
-        },
+        "sample_counts": counts,
         "comparisons": comparisons,
         "interaction_version": 6,
-        "interactions": _interactions(
-            inputs, comparisons, prompt_units=prompt_units, reply_units=reply_units, semantic=semantic,
-        ),
+        "interactions": interactions,
     }

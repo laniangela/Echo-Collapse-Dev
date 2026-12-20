@@ -184,12 +184,14 @@ def run_turn_sync(
         else {}
     )
     _t0 = time.perf_counter()
+    prompt_matches = []
     signals = compute_signals(
         user_text,
         original_reply,
         emb_user=emb_user,
         emb_reply=emb_reply,
         prev_emb_reply=prev_emb_reply,
+        prompt_matches=prompt_matches,
         prev_emb_user=prev_emb_user,
         prev_user_embeds=sampled_recent_embeds(prev_user_embeds),
         prev_final_reply_embeds=sampled_recent_embeds(runtime_context.prev_final_reply_embeds, steps=(1, 2)),
@@ -227,7 +229,7 @@ def run_turn_sync(
     semantic = not any(isinstance(v, LocalHashEmbedding) for v in assessment_vectors)
     profile = continuous_profile(
         observed, prompt_units=len(user_sentence_units), reply_units=len(reply_sentence_units),
-        semantic=semantic, prompt_total=prompt_total, reply_total=reply_total,
+        semantic=semantic, prompt_total=prompt_total, reply_total=reply_total, prompt_matches=prompt_matches,
     )
     timings["turn_wall_ms"] = (time.perf_counter() - turn_t0) * 1000
     return TurnComputation(

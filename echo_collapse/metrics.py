@@ -359,14 +359,19 @@ def _all_sentence_shape_units(text: Optional[str]) -> list[str]:
     return units
 
 
+def sampled_indices(total: int):
+    """Zero-based positions in the extracted units, before sampling."""
+    if total <= 6:
+        return range(total)
+    middle = (total - 2) // 2
+    return (0, 1, middle, middle + 1, total - 2, total - 1)
+
+
 def sampled_text_units(text: Optional[str]) -> tuple[list[str], int]:
     """Bound the batch while keeping the last instructions and the reply ending."""
     units = _all_sentence_shape_units(text)
     total = len(units)
-    if total > 6:
-        middle = (total - 2) // 2
-        units = units[:2] + units[middle:middle + 2] + units[-2:]
-    return units, total
+    return [units[i] for i in sampled_indices(total)], total
 
 
 def sentence_shape_units(text: Optional[str], *, limit: int = 6) -> list[str]:
@@ -412,6 +417,7 @@ def _sentence_alignment_scores(
     *,
     user_sentence_embeds: Optional[list[list[float]]],
     reply_sentence_embeds: Optional[list[list[float]]],
+    prompt_matches: list[float] | None = None,
 ) -> dict[str, float]:
     if not user_sentence_embeds or not reply_sentence_embeds:
         return {
@@ -427,8 +433,11 @@ def _sentence_alignment_scores(
             row.append(max(0.0, min(1.0, cosine(emb_user_sentence, emb_reply_sentence))))
         pair_scores.append(row)
 
-    contact = max((max(row) for row in pair_scores), default=0.0)
-    coverage = sum(max(row) for row in pair_scores) / len(pair_scores)
+    best_matches = [max(row) for row in pair_scores]
+    if prompt_matches is not None:
+        prompt_matches.extend(best_matches)
+    contact = max(best_matches)
+    coverage = sum(best_matches) / len(best_matches)
     density = sum(max(row[i] for row in pair_scores) for i in range(len(reply_sentence_embeds))) / len(reply_sentence_embeds)
     return {
         "sentence_alignment_contact_score": contact,
@@ -502,6 +511,7 @@ def compute_signals(
     task_coupling_anchor_score: Optional[float] = None,
     prev_final_reply_embeds: list[list[float] | None] | None = None,
     region_embeds: list[list[float] | None] | None = None,
+    prompt_matches: list[float] | None = None,
 ) -> Dict[str, Any]:
     cos_user_reply = cosine(emb_user, emb_reply) \
         if (emb_user is not None and emb_reply is not None) else None
@@ -636,6 +646,7 @@ def compute_signals(
         agreement_with_user_score=agreement_with_user_score,
     )
     sentence_alignment = _sentence_alignment_scores(
+        prompt_matches=prompt_matches,
         user_sentence_embeds=user_sentence_embeds,
         reply_sentence_embeds=reply_sentence_embeds,
     )

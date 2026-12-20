@@ -62,8 +62,10 @@ def _measure(model, prompt, draft, history, vectors):
     users = [vectors[t.prompt] for t in reversed(recent)]
     delivered = [vectors[t.reply] for t in reversed(recent)]
     drafts = [vectors.get(t.draft) for t in reversed(recent)]
+    prompt_matches = []
     signals = compute_signals(
         prompt, draft, vectors[prompt], vectors[draft],
+        prompt_matches=prompt_matches,
         prev_emb_user=users[0] if users else None,
         prev_emb_reply=delivered[0] if delivered else None,
         prev_user_embeds=users, prev_reply_embeds=drafts, prev_final_reply_embeds=delivered,
@@ -78,7 +80,7 @@ def _measure(model, prompt, draft, history, vectors):
             signals[f"sentence_alignment_{metric}_score"] = None
     semantic = not any(isinstance(v, LocalHashEmbedding) for text, v in vectors.items() if text in visible_texts)
     return continuous_profile(signals, prompt_units=len(prompts), reply_units=len(replies), semantic=semantic,
-                              prompt_total=prompt_total, reply_total=reply_total)
+                              prompt_total=prompt_total, reply_total=reply_total, prompt_matches=prompt_matches)
 
 
 class ContinuousController:
@@ -113,7 +115,7 @@ class ContinuousController:
         for turn in history:
             messages.extend([{"role": "user", "content": turn.prompt},
                              {"role": "assistant", "content": turn.reply}])
-        measurements = {k: v for k, v in before.items() if k not in ("adequacy", "interactions", "interaction_version")}
+        measurements = {k: v for k, v in before.items() if k not in ("adequacy", "defect_assessment", "interactions", "interaction_version")}
         # Hidden drafts must not affect the evidence or its availability label.
         excluded = DRAFT_REFERENCES + HISTORICAL_CROSS_PAIRS
         measurements["inputs"] = {k: v for k, v in before["inputs"].items() if k not in excluded}
