@@ -102,9 +102,9 @@ def test_weak_contact_throughout_with_stronger_prior_match():
 
 def test_no_assessment_sent_to_redraft_model():
     model = Mock()
-    model.embed.side_effect = lambda texts: [[1, 0] for t in texts]
+    model.embed.side_effect = lambda texts: [[1, 0] if t in ("question", "sent") else [0, 1] for t in texts]
     model.chat_json.return_value = {"reply": "Different answer"}
-    review = ContinuousController(model).review("question", "answer", reconsider=True)
+    review = ContinuousController(model).review("question", "answer", history=[Exchange("old", "sent")], reconsider=True)
     assert review["before"]["adequacy"] and review["after"]["adequacy"]
     assert "adequacy" not in json.loads(model.chat_json.call_args.kwargs["messages"][-1]["content"])
     assert review["reply"] == "answer"

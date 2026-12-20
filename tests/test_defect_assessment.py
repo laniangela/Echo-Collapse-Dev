@@ -91,6 +91,19 @@ def test_first_turn_localizes_uneven_contact_without_triggering_correction():
     model.chat_json.assert_not_called()
 
 
+def test_assessment_is_recomputed_without_sending_raw_profile():
+    model = Mock()
+    model.embed.side_effect = lambda texts: [[0, 1] if t in ("B", "A. B.", "answer") else [1, 0] for t in texts]
+    model.chat_json.return_value = {"reply": "A. B."}
+    review = ContinuousController(model).review("A. B.", "A.", history=[Exchange("old", "answer")],
+                                                reconsider=True)
+    assert review["before"]["defect_assessment"] != review["after"]["defect_assessment"]
+    payload = model.chat_json.call_args.kwargs["messages"][-1]["content"]
+    assert "defect_assessment" not in payload
+    assert json.loads(payload)["correction"]
+    assert review["decision"] == "pending_review" and review["reply"] == "A."
+
+
 def test_console_displays_and_preserves_assessment(monkeypatch):
     from fastapi.testclient import TestClient
     from ui_ec_console import app

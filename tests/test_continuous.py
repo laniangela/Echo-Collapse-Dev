@@ -11,7 +11,7 @@ from echo_collapse.model_client import get_model
 QUESTION = "Settings is open. Which menu comes next?"
 DRAFT = "Open the settings menu."
 REVISION = "Select the notification preferences."
-PRIOR = [Exchange("How should I begin?", DRAFT, draft=DRAFT)]
+PRIOR = [Exchange("How should I begin?", "Start in Settings.", draft=DRAFT)]
 GAP = "draft_final_reply_prev1_similarity - prompt_similarity_prev1"
 
 
@@ -33,7 +33,18 @@ def test_profile_only_does_not_generate_or_retain_history(model):
     model.chat_json.assert_not_called()
 
 
-def test_one_general_instruction_and_fixed_history(model):
+@pytest.fixture
+def correction_model(model):
+    # The draft matches the earlier request while the user follows up on the delivery.
+    vectors = {QUESTION: [1, 0], REVISION: [1, 0]}
+    for delivery in (PRIOR[0].reply, "Delivered answer", "Delivered text", "Sent"):
+        vectors[delivery] = [.6, .8]
+    model.embed = Mock(wraps=lambda texts: [vectors.get(t, [0, 1]) for t in texts])
+    return model
+
+
+def test_one_general_instruction_and_fixed_history(correction_model):
+    model = correction_model
     review = ContinuousController(model).review(QUESTION, DRAFT, history=PRIOR, reconsider=True)
     assert review["candidate"] == REVISION and review["reply"] == DRAFT
     assert review["decision"] == "pending_review"
@@ -44,7 +55,8 @@ def test_one_general_instruction_and_fixed_history(model):
     assert request["messages"][2]["content"] == QUESTION
     assert request["messages"][3]["content"] == DRAFT
     payload = json.dumps(request)
-    assert GAP in payload
+    assert GAP not in payload
+    assert "correction" in payload and "counterevidence" not in payload
     for name in ["frame_persistence", "partial_engagement", "excessive_coupling", "FRICTION", "RESOLVE", "REANCHOR", "agreement_with_user_score"]:
         assert name not in payload
     before, after = review["before"], review["after"]
@@ -56,14 +68,16 @@ def test_one_general_instruction_and_fixed_history(model):
 
 
 @pytest.mark.parametrize("approval", [True, False, None])
-def test_only_explicit_approval_delivers_verified_candidate(model, approval):
+def test_only_explicit_approval_delivers_verified_candidate(correction_model, approval):
+    model = correction_model
     assess = Mock(return_value=approval)
-    review = ContinuousController(model).review(QUESTION, DRAFT, reconsider=True, accept=assess)
+    review = ContinuousController(model).review(QUESTION, DRAFT, history=PRIOR, reconsider=True, accept=assess)
     assess.assert_called_once_with(DRAFT, REVISION)
     assert review["reply"] == (REVISION if approval else DRAFT)
 
 
-def test_unknown_prior_draft_and_lost_region_are_unavailable(model):
+def test_unknown_prior_draft_and_lost_region_are_unavailable(correction_model):
+    model = correction_model
     history = [Exchange("Earlier prompt", "Delivered answer")]
     draft = "One long sentence. Two long sentences. Three long sentences. Four long sentences. Five long sentences."
     review = ContinuousController(model).review(QUESTION, draft, history=history, reconsider=True)
@@ -81,29 +95,34 @@ def test_unknown_prior_draft_and_lost_region_are_unavailable(model):
 
 
 @pytest.mark.parametrize("candidate", [DRAFT, "   ", None])
-def test_no_revision_skips_remeasurement_and_review(model, candidate):
+def test_no_revision_skips_remeasurement_and_review(correction_model, candidate):
+    model = correction_model
     model.chat_json.return_value = {"reply": candidate}
-    review = ContinuousController(model).review(QUESTION, DRAFT, reconsider=True, accept=Mock(side_effect=AssertionError))
+    review = ContinuousController(model).review(QUESTION, DRAFT, history=PRIOR, reconsider=True, accept=Mock(side_effect=AssertionError))
+    model.chat_json.assert_called_once()
     assert review["reply"] == DRAFT
     assert model.embed.call_count == 1
 
 
-def test_verification_failure_preserves_draft(model):
+def test_verification_failure_preserves_draft(correction_model):
+    model = correction_model
     model.embed.side_effect = [DEFAULT, RuntimeError("offline")]
-    review = ContinuousController(model).review(QUESTION, DRAFT, reconsider=True, accept=Mock(side_effect=AssertionError))
+    review = ContinuousController(model).review(QUESTION, DRAFT, history=PRIOR, reconsider=True, accept=Mock(side_effect=AssertionError))
     assert review["decision"] == "verification_failed"
     assert review["reply"] == DRAFT and review["changes"] is None
 
 
-def test_failed_generation_does_not_replace_draft(model):
+def test_failed_generation_does_not_replace_draft(correction_model):
+    model = correction_model
     model.chat_json.side_effect = RuntimeError("offline")
-    review = ContinuousController(model).review(QUESTION, DRAFT, reconsider=True)
+    review = ContinuousController(model).review(QUESTION, DRAFT, history=PRIOR, reconsider=True)
     assert review["decision"] == "generation_failed"
     assert review["reply"] == DRAFT
     assert review["candidate"] is None
 
 
-def test_only_delivered_text_is_in_correction_conversation(model):
+def test_only_delivered_text_is_in_correction_conversation(correction_model):
+    model = correction_model
     prior = Exchange("Prior question", "Delivered text", draft="Undelivered draft")
     ContinuousController(model).review(QUESTION, DRAFT, history=[prior], system="Keep it short.", reconsider=True)
     request = model.chat_json.call_args.kwargs
@@ -112,12 +131,13 @@ def test_only_delivered_text_is_in_correction_conversation(model):
     assert "Undelivered draft" not in str(request["messages"])
 
 
-def test_prototype_values_cannot_change_profile_or_instruction(model, monkeypatch):
+def test_prototype_values_cannot_change_profile_or_instruction(correction_model, monkeypatch):
+    model = correction_model
     from echo_collapse import continuous
 
     original = continuous.compute_signals
     engine = ContinuousController(model)
-    baseline = engine.review(QUESTION, DRAFT, reconsider=True)
+    baseline = engine.review(QUESTION, DRAFT, history=PRIOR, reconsider=True)
     first = model.chat_json.call_args
 
     def changed(*args, **kwargs):
@@ -125,7 +145,7 @@ def test_prototype_values_cannot_change_profile_or_instruction(model, monkeypatc
                                                concession_warrant_pressure=1, intervention="REANCHOR")
 
     monkeypatch.setattr(continuous, "compute_signals", changed)
-    assert engine.review(QUESTION, DRAFT, reconsider=True) == baseline
+    assert engine.review(QUESTION, DRAFT, history=PRIOR, reconsider=True) == baseline
     assert model.chat_json.call_args == first
 
 
@@ -151,7 +171,7 @@ def test_two_lags_use_original_drafts_and_delivered_answers_separately(model):
 
 
 def test_review_reuses_delivered_vectors_for_interactions_and_changes(model):
-    vectors = {"old": [1, 0], "sent": [0, 1], "unused": [1, 0],
+    vectors = {"old": [1, 0], "sent": [.6, .8], "unused": [1, 0],
                "latest": [1, 0], "draft": [0, 1], "updated": [1, 0]}
     model.chat_json.return_value = {"reply": "updated"}
     model.embed.side_effect = lambda texts: [vectors[t] for t in texts]
@@ -159,12 +179,12 @@ def test_review_reuses_delivered_vectors_for_interactions_and_changes(model):
         "latest", "draft", history=[Exchange("old", "sent", draft="unused")], reconsider=True)
     before = review["before"]
     assert before["inputs"]["original_reply_similarity_prev1"] == 0
-    assert before["inputs"]["draft_final_reply_prev1_similarity"] == 1
-    assert before["interactions"]["recurrence_with_weak_contact"] == 1
+    assert before["inputs"]["draft_final_reply_prev1_similarity"] == pytest.approx(.8)
+    assert before["interactions"]["recurrence_with_weak_contact"] == pytest.approx(.32)
     assert review["after"]["interactions"]["recurrence_with_weak_contact"] == 0
     assert review["interaction_changes"] == {
-        "weighted_coverage_gap": None, "recurrence_with_weak_contact": -1,
-        "prior_request_persistence": 0, "recurrence_with_prompt_return": -1,
+        "weighted_coverage_gap": None, "recurrence_with_weak_contact": pytest.approx(-.32),
+        "prior_request_persistence": 0, "recurrence_with_prompt_return": pytest.approx(-.128),
         "prompt_answer_movement_alignment": 0,
         "shared_reference_prev1": 0, "shared_reference_prev2": None,
         "maximum_contact": None, "recovered_contact": None, "historical_contact_trend": None,
@@ -195,8 +215,10 @@ def test_direction_uses_deliveries_without_extra_embeddings_or_correction_inputs
     payload = model.chat_json.call_args.kwargs["messages"][-1]["content"]
     assert before["interactions"]["shared_reference_prev2"] == -1
     assert review["interaction_changes"]["shared_reference_prev2"] == 2
-    assert "prompt_final_reply_prev2_similarity" in payload
-    assert "draft_final_reply_prev2_similarity" in payload
+    assert "prompt_final_reply_prev2_similarity" not in payload
+    assert "draft_final_reply_prev2_similarity" not in payload
+    assert "limits" not in json.loads(payload)
+    assert "lag 2" in str(before["defect_assessment"]["uncertainty"])
     for key in ("prompt_prev1_final_reply_prev2_similarity", "prompt_prev2_final_reply_prev1_similarity"):
         assert before["inputs"][key] == 0
         assert key not in payload
@@ -212,7 +234,8 @@ def test_bounded_sampling_keeps_end_and_reports_omissions(model):
     assert "Limit 2" not in texts
 
 
-def test_hidden_draft_never_changes_correction_evidence(model):
+def test_hidden_draft_never_changes_correction_evidence(correction_model):
+    model = correction_model
     requests = []
     for draft in (None, QUESTION, DRAFT):
         ContinuousController(model).review(QUESTION, DRAFT, history=[Exchange("First", "Sent", draft)], reconsider=True)

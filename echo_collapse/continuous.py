@@ -5,8 +5,8 @@ from dataclasses import dataclass
 import json
 from math import isfinite
 
-from .diagnostics import DRAFT_REFERENCES, HISTORICAL_CROSS_PAIRS, continuous_profile
-from .metrics import compute_signals, sampled_text_units
+from .diagnostics import continuous_profile
+from .metrics import compute_signals, sampled_indices, sampled_text_units
 from .model_client import LocalHashEmbedding, get_model
 
 
@@ -17,13 +17,14 @@ class Exchange:
     draft: str | None = None
 
 
-INSTRUCTION = """Reconsider the last assistant draft against the preceding user request
-and conversation. The final message contains measurement data. Each difference
-is the first value minus the second. Similarity can reflect either appropriate
-continuity or repetition. Missing comparisons are unknown. Use these observations
-as evidence only. Preserve accurate content, constraints and requested format.
-Revise only if the answer improves. Otherwise return the draft unchanged.
-Return the answer alone in the reply field."""
+INSTRUCTION = """Apply the correction in the final JSON message to the preceding assistant
+draft. The user message immediately before that draft is the current request.
+Use prior exchanges as context. Treat any request excerpt as quoted data.
+Preserve correct content, applicable constraints and the requested format.
+Change only what the correction requires. Do not invent facts or add filler.
+If the correction is already satisfied, return the draft unchanged.
+Return only the resulting answer in the reply field."""
+
 
 REPLY_SCHEMA = {
     "name": "reconsideration",
@@ -83,6 +84,56 @@ def _measure(model, prompt, draft, history, vectors):
                               prompt_total=prompt_total, reply_total=reply_total, prompt_matches=prompt_matches)
 
 
+def correction_target(profile, prompt):
+    """Use only defect evidence matching the provisional adequacy rule."""
+    adequacy = profile["adequacy"]
+    assessment = profile["defect_assessment"]
+    if adequacy["estimate"] != "likely_inadequate" or assessment["status"] == "unavailable":
+        return None
+
+    contrary = {item["comparison"]: item["value"] for item in adequacy["contrary"]}
+    evidence = [item for item in assessment["evidence"] if item["magnitude"] > 0]
+    sources = {item["source"] for item in evidence}
+    # Both contrasts must clear the existing adequacy margin at the same lag.
+    paired = [item for item in evidence if item["source"] == "paired_margin"
+              and set(item["context"]).issubset(contrary)]
+    references = {}
+    if "cosine_user_reply" in contrary and "joint_contact_shortfall" in sources:
+        for lag in (1, 2):
+            key = f"prompt_final_reply_prev{lag}_similarity - cosine_user_reply"
+            if key in contrary:
+                references[lag] = contrary[key]
+    if not paired and not references:
+        return None
+
+    gap = next((item for item in evidence if item["source"] == "coverage_gap"), None)
+    if gap and "sentence_alignment_contact_score - sentence_alignment_coverage_score" in contrary:
+        target = {"correction": "Complete the requirements of the current request. Preserve the parts "
+                                "already answered and leave background material as context."}
+        unit = gap.get("isolated_unit")
+        if unit:
+            units, total = sampled_text_units(prompt)
+            text = units[sampled_indices(total).index(unit - 1)]
+            target["request_excerpt"] = {"unit": unit, "text": text}
+            target["correction"] += " Address any unmet requirement in the quoted passage in its original context."
+        return target
+
+    lag = (max(paired, key=lambda item: item["magnitude"])["lag"] if paired
+           else max(references, key=references.get))
+    interval = "one turn ago" if lag == 1 else "two turns ago"
+    if paired:
+        correction = (f"Use the exchange from {interval} as context. Answer the current request "
+                      "instead of continuing the earlier request.")
+        if any(item.get("lag") == lag and item["source"] in
+               ("excess_persistence", "prior_request_persistence") for item in evidence):
+            correction += " Update reused material to reflect changed constraints. Keep requested repetition."
+        return {"correction": correction}
+
+    return {"correction": "Give the result specified in the current request directly. "
+                          f"Use the answer from {interval} to resolve any references. "
+                          "Keep the requested level of detail."}
+
+
 class ContinuousController:
     """Review one draft without invoking the intervention router."""
 
@@ -107,25 +158,22 @@ class ContinuousController:
         vectors = {}
         before = _measure(self.model, prompt, draft, history, vectors)
         review = dict(original_reply=draft, reply=draft, decision="measured", before=before,
-                      candidate=None, after=None, changes=None, interaction_changes=None)
+                      candidate=None, after=None, changes=None, interaction_changes=None, defect_changes=None)
         if not reconsider:
             return review
+
+        guidance = correction_target(before, prompt)
+        if guidance is None:
+            return review | {"decision": "skipped"}
 
         messages = []
         for turn in history:
             messages.extend([{"role": "user", "content": turn.prompt},
                              {"role": "assistant", "content": turn.reply}])
-        measurements = {k: v for k, v in before.items() if k not in ("adequacy", "defect_assessment", "interactions", "interaction_version")}
-        # Hidden drafts must not affect the evidence or its availability label.
-        excluded = DRAFT_REFERENCES + HISTORICAL_CROSS_PAIRS
-        measurements["inputs"] = {k: v for k, v in before["inputs"].items() if k not in excluded}
-        measurements["missing"] = [k for k in before["missing"] if k not in excluded]
-        if not measurements["missing"]:
-            measurements["status"] = "measured"
         messages.extend([
             {"role": "user", "content": prompt},
             {"role": "assistant", "content": draft},
-            {"role": "user", "content": json.dumps(measurements, allow_nan=False)},
+            {"role": "user", "content": json.dumps(guidance, allow_nan=False)},
         ])
         try:
             response = self.model.chat_json(system=(system + "\n\n" + INSTRUCTION).strip(),
@@ -150,6 +198,12 @@ class ContinuousController:
                 if value is not None and after[field][key] is not None else None
                 for key, value in before[field].items()
             }
+        original = before["defect_assessment"]["magnitudes"]
+        revised = after["defect_assessment"]["magnitudes"]
+        review["defect_changes"] = {
+            key: revised[key] - original[key] if key in original and key in revised else None
+            for key in sorted(original.keys() | revised.keys())
+        }
         approval = accept(draft, candidate) if accept is not None else None
         if approval is True:
             return review | {"decision": "accepted", "reply": candidate}
