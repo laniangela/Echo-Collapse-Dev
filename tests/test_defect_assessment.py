@@ -101,7 +101,10 @@ def test_assessment_is_recomputed_without_sending_raw_profile():
     payload = model.chat_json.call_args.kwargs["messages"][-1]["content"]
     assert "defect_assessment" not in payload
     assert json.loads(payload)["correction"]
-    assert review["decision"] == "pending_review" and review["reply"] == "A."
+    assert review["decision"] == "retained" and review["reply"] == "A."
+    # The candidate echoes the entire request despite closing the gap.
+    assert review["comparative_adequacy"]["status"] == "inconclusive"
+    assert "restate" in str(review["comparative_adequacy"]["limits"])
 
 
 def test_console_displays_and_preserves_assessment(monkeypatch):

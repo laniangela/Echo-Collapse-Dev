@@ -7,7 +7,8 @@ resembles an earlier answer even though the request has changed.
 
 The [continuous controller](echo_collapse/continuous.py) can ask the model
 to correct a supplied draft when EC's provisional mathematical gate permits it.
-EC then remeasures the candidate. The host decides whether to use it. The console, gateway and
+EC remeasures the candidate and compares it against the original defect.
+The host keeps the original by default. The console, gateway and
 `ECController` measure each enabled turn and deliver the original draft.
 Automatic redrafting is disabled. Each enabled turn includes a
 [intervention gate](docs/DIAGNOSTICS.md#automated-adequacy) result in
@@ -51,6 +52,7 @@ review = ContinuousController().review(
 print(review["decision"], review["candidate"])
 print(review["before"], review["after"], review["changes"])
 print(review["interaction_changes"], review["defect_changes"])
+print(review["comparative_adequacy"])
 ```
 
 - Omit `reconsider=True` to measure only. Supplying `system` preserves host
@@ -65,11 +67,18 @@ print(review["interaction_changes"], review["defect_changes"])
   delivered replies go to the model during reconsideration. Measurements
   can also send original drafts to the embedding provider. Their inspection
   values stay outside comparisons, adequacy and the correction request.
-- A changed candidate stays pending by default. The `reply` field keeps the
-  supplied draft. To delegate the quality decision to a host function,
-  pass `accept=assess`, where `assess(draft, candidate)` returns `True` to
-  accept, `False` to reject or `None` to defer. The callback runs only
-  after successful remeasurement. Review the [decision details](docs/ARCHITECTURE.md#4-verification).
+- For a changed and remeasured draft, inspect
+  [`comparative_adequacy`](docs/DIAGNOSTICS.md#comparative-adequacy).
+  A failed or inconclusive comparison retains the original and skips the
+  acceptance callback. A measured improvement stays pending by default.
+- To review an eligible revision, pass `accept=assess`. The callback
+  `assess(draft, candidate)` returns `True` to accept, `False` to reject
+  or `None` to defer. See the [delivery rules](docs/ARCHITECTURE.md#4-verification).
+- For controlled experiments, `auto_accept=True` with `reconsider=True`
+  selects revisions that pass the comparison when no callback is supplied.
+  **Leave automatic acceptance off for real answers.** In
+  [controlled probes](docs/SEMANTIC_AUDIT.md#comparative-adequacy-probe),
+  incorrect values often improved semantic measurements.
 - This path writes no review cards or calibration records.
 
 ## Measure a turn without conversation storage

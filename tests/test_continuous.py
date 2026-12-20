@@ -36,7 +36,7 @@ def test_profile_only_does_not_generate_or_retain_history(model):
 @pytest.fixture
 def correction_model(model):
     # The draft matches the earlier request while the user follows up on the delivery.
-    vectors = {QUESTION: [1, 0], REVISION: [1, 0]}
+    vectors = {QUESTION: [1, 0], REVISION: [.8, -.6]}
     for delivery in (PRIOR[0].reply, "Delivered answer", "Delivered text", "Sent"):
         vectors[delivery] = [.6, .8]
     model.embed = Mock(wraps=lambda texts: [vectors.get(t, [0, 1]) for t in texts])
@@ -88,6 +88,8 @@ def test_unknown_prior_draft_and_lost_region_are_unavailable(correction_model):
     assert review["before"]["comparisons"][key] is not None
     assert review["after"]["comparisons"][key] is None
     assert review["changes"][key] is None
+    assert review["comparative_adequacy"]["status"] == "inconclusive"
+    assert "ending_margin" in str(review["comparative_adequacy"]["limits"])
     for name in ("minimum_contact", "two_step_trend", "middle_reversal"):
         assert review["before"]["interactions"][name] is not None
         assert review["after"]["interactions"][name] is None

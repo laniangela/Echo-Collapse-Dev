@@ -24,6 +24,22 @@ the resulting findings.
   relevant observations steady where possible. A formula that cannot
   distinguish the examples needs a narrower meaning or different inputs.
 
+## Comparing a revision with its original
+
+Hold the request, earlier deliveries and embedding model fixed. Apply
+these questions to the same two profiles in the
+[comparative gate](DIAGNOSTICS.md#comparative-adequacy).
+
+| Question | Evidence to seek | Counterexample |
+|---|---|---|
+| Was the original concern reduced? | Follow the original calculation at the same prior exchange, even if the candidate selects a different target. | Losing the match to an old request can shrink a paired margin without addressing the new request. |
+| What did the revision preserve? | Compare each request unit’s best match, whole-text contact, average coverage and density. | A higher mean can hide the loss of a requirement. |
+| Did it regress? | Identify individual losses beyond the tolerance. Keep their positions and magnitudes separate. | A concise caveat can lower density while improving accuracy. |
+| Did another concern appear? | Compare all qualifying findings across both profiles. | A revised answer can fix coverage and start answering a previous request. |
+
+A request echo can maximize similarity. A new number can be wrong
+despite excellent alignment. Validate factual content and format separately.
+
 ## Across requests and answers
 
 ### 1. Answer persistence as the request changes

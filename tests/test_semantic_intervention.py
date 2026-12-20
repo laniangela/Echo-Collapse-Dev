@@ -39,7 +39,10 @@ def test_localized_omission_reaches_prompt_and_is_remeasured():
     assert gap["isolated_unit"] == 2
     assert payload["request_excerpt"] == {"unit": 2, "text": "Log errors"}
     assert "requirement" in payload["correction"]
-    assert review["reply"] == "Use TLS." and review["decision"] == "pending_review"
+    assert review["reply"] == "Use TLS." and review["decision"] == "retained"
+    # The candidate echoes the entire request despite closing the gap.
+    assert review["comparative_adequacy"]["status"] == "inconclusive"
+    assert "restate" in str(review["comparative_adequacy"]["limits"])
     assert review["defect_changes"]["isolated_shortfall"] == -1
     assert "adequacy" not in payload and "inputs" not in payload
 

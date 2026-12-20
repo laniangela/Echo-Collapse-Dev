@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import json
 from math import isfinite
 
+from .comparative import compare_revision
 from .diagnostics import continuous_profile
 from .metrics import compute_signals, sampled_indices, sampled_text_units
 from .model_client import LocalHashEmbedding, get_model
@@ -135,8 +136,8 @@ class ContinuousController:
 
     def review(self, prompt: str, draft: str, *, history: Sequence[Exchange] = (),
                system: str = "", reconsider: bool = False,
-               accept: Callable[[str, str], bool] | None = None) -> dict:
-        """Only a positive host quality assessment can replace the draft."""
+               accept: Callable[[str, str], bool | None] | None = None, auto_accept: bool = False) -> dict:
+        """Only a measured improvement is eligible for host or automatic acceptance."""
         history = tuple(history)
         if not prompt.strip() or not draft.strip() or any(
             not t.prompt.strip() or not t.reply.strip() or (t.draft is not None and not t.draft.strip())
@@ -146,7 +147,8 @@ class ContinuousController:
         vectors = {}
         before = _measure(self.model, prompt, draft, history, vectors)
         review = dict(original_reply=draft, reply=draft, decision="measured", before=before,
-                      candidate=None, after=None, changes=None, interaction_changes=None, defect_changes=None)
+                      candidate=None, after=None, changes=None, interaction_changes=None, defect_changes=None,
+                      comparative_adequacy=None)
         if not reconsider:
             return review
 
@@ -192,7 +194,13 @@ class ContinuousController:
             key: revised[key] - original[key] if key in original and key in revised else None
             for key in sorted(original.keys() | revised.keys())
         }
+        comparison = compare_revision(before, after)
+        review["comparative_adequacy"] = comparison
+        if comparison["status"] != "improved":
+            return review | {"decision": "retained"}
         approval = accept(draft, candidate) if accept is not None else None
+        if accept is None and auto_accept is True:
+            approval = True
         if approval is True:
             return review | {"decision": "accepted", "reply": candidate}
         return review | {"decision": "rejected" if approval is False else "pending_review"}

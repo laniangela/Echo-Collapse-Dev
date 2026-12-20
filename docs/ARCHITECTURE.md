@@ -10,7 +10,8 @@ computes a diagnosis, then passes it to the intervention gate. The gate
 selects at most one finding for reconsideration. The [provisional rule](DIAGNOSTICS.md#automated-adequacy)
 needs independent validation. A host can permit a correction with
 `reconsider=True`. EC decides whether to request one using the measured
-relationships. The host decides whether to accept a revision. The console, gateway
+relationships. The comparative gate then decides whether a changed answer
+is eligible for delivery. The host controls acceptance. The console, gateway
 and `ECController` deliver the original draft with no automatic redraft. See the
 [runnable example](../README.md#review-a-draft-with-continuous-diagnostics).
 
@@ -23,7 +24,8 @@ and `ECController` deliver the original draft with no automatic redraft. See the
 | Diagnosis | Apply provisional thresholds to measured relationships. | Evidence, counterevidence, threshold crossings and limits |
 | Intervention gate | Decide whether a diagnosed finding warrants reconsideration. | One optional target and the evidence behind the decision |
 | Model intervention | When enabled, let the model apply the targeted edit if needed. | The original draft or a proposed revision |
-| Verification of a redraft | Remeasure the revision and let the host assess its quality. | A comparison of the two answers and a delivery decision |
+| Remeasurement | Reuse the request and history embeddings. Embed previously unseen revision text and recompute the profile. | Candidate diagnosis and signed changes |
+| Comparative adequacy | Test repair of the original concern, preservation, regression and newly diagnosed concerns. | Eligibility for host acceptance |
 
 ### 1. Measurement
 
@@ -123,23 +125,30 @@ starts another correction cycle.
 
 ### 4. Verification
 
-Hold the request, prior context, measurement settings and embedding model
-fixed. Remeasure the revision before advancing the conversation. Compare
-available values side by side. `defect_changes` reports revised minus
-original for each measured assessment value. A missing side gives `None`.
-For signed margins a negative change favors the current pairing or ending. A comparison that disappears because a reply
-became shorter supplies no evidence of improvement.
+The intervention gate answers whether to spend a generation call.
+The [comparative gate](../echo_collapse/comparative.py) runs only after a
+changed candidate has been measured. It asks whether the change addressed
+the original concern without measurable harm elsewhere. It never requests
+another generation or embedding batch.
 
-Assess separately whether the revision answers the request, retains correct
-details and constraints, and avoids new errors. A smaller difference between
-two similarities cannot establish that the answer improved. Keep the draft
-available when the evidence is inconclusive.
+Hold the request, history and embedding model fixed. Within one review
+the controller reuses vectors by exact text, including request units,
+earlier exchanges and unchanged reply units. It embeds missing texts
+together. Segmentation and sampling run again because an edit can move
+the middle and ending blocks. Both profiles use the same formulas.
 
-The result exposes `original_reply`, `candidate`, `reply`, `before`, `after`,
-`changes`, `interaction_changes`, `defect_changes` and `decision`. Each change is the revised value minus its
-original value, or `None` if either side is missing. The default client
-disables cross-turn embedding caching and fallback to another embedding
-model. A host supplying a custom client must keep the embedding space fixed.
+The host receives `original_reply`, `candidate`, `reply`, `before`, `after`,
+`changes`, `interaction_changes`, `defect_changes`, `comparative_adequacy`
+and `decision`. Deltas are revised minus original, or `None` for a missing
+side. [Target reduction](DIAGNOSTICS.md#comparative-adequacy) goes in
+the other direction so a positive value means less concern.
+
+When the comparison reports `improved`, a supplied host callback has
+the final say. It may check facts, required output or constraints that
+embeddings cannot verify. Without a callback the original remains in
+place unless the host explicitly enables experimental `auto_accept`.
+A callback cannot bypass a failed comparison. A candidate never starts
+a second correction cycle.
 
 | Decision | Result |
 | --- | --- |
@@ -148,13 +157,15 @@ model. A host supplying a custom client must keep the embedding space fixed.
 | `unchanged` | The model returned the draft. No second measurement was necessary. |
 | `generation_failed` | The correction request failed or produced no usable text. |
 | `verification_failed` | Remeasurement failed. The candidate cannot be accepted. |
-| `pending_review` | No host decision yet. Both profiles are available. |
+| `retained` | EC kept the original after a negative or inconclusive comparison. Both profiles remain available. |
+| `pending_review` | A candidate passed the comparison and awaits host approval. |
 | `rejected` | The host declined the revision. |
-| `accepted` | The host explicitly approved the remeasured candidate. |
+| `accepted` | The candidate passed and the host approved it or opted into automatic acceptance. |
 
 Only `accepted` changes `reply`. These states describe workflow progress.
 Initial measurement errors and host callback exceptions propagate to the
-caller. Comparative quality and automatic acceptance rules remain open.
+caller. The [controlled results](SEMANTIC_AUDIT.md#comparative-adequacy-probe)
+show why semantic improvement alone is insufficient for factual answers.
 
 ## Runtime boundary
 

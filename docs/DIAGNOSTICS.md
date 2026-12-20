@@ -661,3 +661,59 @@ satisfies the request.
 The [controlled rerun](SEMANTIC_AUDIT.md#diagnosis-and-adequacy-version-3)
 shows how the same numerical cutoff behaves differently across embedding
 models. Evaluate independently before relying on the provisional decision.
+
+## Comparative adequacy
+
+After one changed and successfully remeasured candidate, the controller
+returns `review["comparative_adequacy"]`. Otherwise the field is `None`.
+[Version 1](../echo_collapse/comparative.py) uses an exploratory 0.05
+tolerance for changes, separate from the thresholds for diagnosing a
+single draft. The tolerance requires calibration. The comparison uses
+only the two profiles and makes no provider calls.
+
+**Repair.** Hold the original target and prior exchange fixed. Given its
+original and revised magnitudes B and A, compute
+`reduction = max(0, B) − max(0, A)`. A paired margin that changes from
+0.30 to −0.20 earns 0.30 of reduction. Crossing to the other side
+supplies no extra credit. Require reduction greater than 0.05.
+
+- For coverage, also require a gain greater than 0.05 in average coverage
+  and in every original weakest unit’s best match. Weakest positions are
+  fixed before reviewing the revision. Lowering the strongest match alone
+  can shrink the gap without repairing an omission.
+- For a paired margin or joint shortfall, require an increase in current
+  request–draft similarity greater than 0.05 and a final value of at least
+  0.30. This prevents a gain based only on losing contact with the older
+  request or matching a single sentence.
+
+**Preservation and regression.** Record revised minus original values for
+whole-text contact, coverage and density in `changes`. Compare best reply
+matches at the same request positions in `unit_changes` for multi-unit
+requests. Record losses exceeding 0.05 in `regressions`. Any such loss
+blocks replacement. Gains elsewhere cannot cancel it.
+
+**New and remaining concerns.** For each draft collect the flagged coverage
+gap, weak joint contact and any paired margin above the diagnostic margin
+at each lag. Given sets B and A, `introduced` is A minus B and `remaining`
+is their intersection. Either set being nonempty blocks replacement.
+An empty candidate intervention target alone cannot show that the original
+issue cleared. A conflict can also suppress target selection.
+
+**Availability.** Require semantic measurements, complete sampling,
+comparable request positions and the same original target. Treat a
+missing previously measured paired or ending margin, or a near-copy
+warning, as inconclusive. No value is imputed for a lost measurement.
+
+| Status | Meaning |
+|---|---|
+| `inconclusive` | See `limits` for missing evidence or a near copy. Retain the original. |
+| `not_improved` | See `reasons` for failed repair, regression or outstanding concerns. Retain the original. |
+| `improved` | The measured relationships passed. The revision is eligible for host acceptance. |
+
+**Example.** Request-unit matches (0.90, 0.20) become (0.90, 0.80).
+Coverage rises from 0.55 to 0.85. The gap falls from 0.35 to 0.05.
+Reduction is 0.30 and the weakest match gains 0.60. A density change
+from 0.80 to 0.78 is within tolerance. With other evidence stable and no
+new concern, the revision passes. Matches of (0.20, 0.20) would close
+the gap completely while losing the first requirement and failing the
+comparison. Neither calculation verifies the truth of an answer.

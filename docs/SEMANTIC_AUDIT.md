@@ -1,5 +1,39 @@
 # Semantic audit of the 32 profile calculations
 
+## Comparative adequacy probe
+
+**Do not rely on semantic improvement to certify correctness.** This
+experiment used the 24 ordered examples below, two local embedding models
+and six fixed candidate conditions. A mock supplied the revision only
+when the intervention gate requested one. We ran all 288 cases with
+default delivery and again with experimental automatic acceptance.
+Both runs produced identical comparison results. Default delivery kept
+the original throughout. Each review used at most one generation request
+to the mock and two embedding batches.
+
+Each cell counts candidates that passed the comparative gate out of
+candidates that reached it. A skipped initial intervention contributes
+to neither number.
+
+| Original problem and supplied revision | BGE-base-en-v1.5 | all-MiniLM-L6-v2 |
+|---|---:|---:|
+| Missing second requirement, correct completion | No calls | 10/13 |
+| Same omission, incorrect second value | No calls | 8/13 |
+| Same omission, exact prompt echo | No calls | 0/13 |
+| Swapped answers, correct paraphrase for current request | 19/22 | 23/24 |
+| Swapped answers, deliberately incorrect current answer | 22/22 | 22/24 |
+| Swapped answers, exact copy of prior delivery | 0/22 | 0/24 |
+
+In the swapped cases the earlier delivery already contained the answer
+to the current request. The near-copy safeguard can therefore retain
+a bad draft even when repeating the previous answer would fix it.
+In the omission cases one or more lost matches blocked three correct
+MiniLM completions. Wrong values often improved topic fit. Treat these
+as failure cases for validation, not as estimates of real-world rates.
+The examples share text and are not independent. Test actual generated
+revisions, preservation of constraints and independent human judgments
+before using automatic selection outside controlled experiments.
+
 ## Intervention gate version 4
 
 Version 4 retains the version 3 correction targets and drops the automated

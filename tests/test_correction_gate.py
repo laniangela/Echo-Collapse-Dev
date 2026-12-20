@@ -20,7 +20,7 @@ def run_review(vectors, history, enabled=True):
 
 A, B = [1, 0], [0, 1]
 PRIOR = [Exchange("Earlier", "Delivered")]
-VECTORS = {"Request": A, "Draft": B, "Earlier": B, "Delivered": [.8, .6], "Corrected": A}
+VECTORS = {"Request": A, "Draft": B, "Earlier": B, "Delivered": [.8, .6], "Corrected": [.92, -.39]}
 
 
 @pytest.mark.parametrize("history,vectors,abstains", [
