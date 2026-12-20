@@ -14,8 +14,12 @@ Automatic redrafting is disabled. Each enabled turn includes a
 [intervention gate](docs/DIAGNOSTICS.md#automated-adequacy) result in
 `profile.adequacy`. Open Signals / Diagnostics to see the
 [diagnosis](docs/DIAGNOSTICS.md#defect-assessment) and the selected
-target, if any. A fully measured coverage gap can warrant reconsideration
-even on a first turn. The gate abstains with local hash embeddings.
+target, if any. The [interaction inventory](docs/DIAGNOSTICS.md#interaction-roles)
+shows which 14 of 18 formulas can affect a finding and why four remain
+for comparison. Coverage and ending findings can qualify on a first turn.
+The gate abstains with local hash embeddings. The [offline checks](docs/SEMANTIC_AUDIT.md#interaction-diagnosis-replay)
+show missed defects, unnecessary calls and incorrect revisions that pass
+the mathematical comparison.
 
 New profiles omit `adequacy.estimate`. Read `adequacy.target` to see
 whether EC recommends an edit. A null target leaves the draft alone.

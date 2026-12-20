@@ -1,6 +1,76 @@
 # Semantic audit of the 32 profile calculations
 
+## Interaction diagnosis replay
+
+**Diagnosis 4, intervention gate 5, comparative gate 2.** The
+[interaction roles](DIAGNOSTICS.md#interaction-roles) describe what can
+change a decision. [Controlled tests](../tests/test_interaction_diagnosis.py)
+cover all 14 contributing interactions and all eight correction sources
+across the suite. Four formulas remain available for comparison.
+
+These are development checks with cached embeddings and mock generation.
+Each row counts requests for an edit in 24 ordered examples. The first
+ten variants reuse the one-exchange [baseline](#diagnosis-and-adequacy-version-3).
+Eight further variants add an older exchange. For the ending controls the
+same five-sentence draft ends with two facts outside the original request.
+The expanded request asks for those facts too. The mock returned the draft.
+No actual revision quality was assessed.
+
+| Draft and context | BGE-base-en-v1.5 | all-MiniLM-L6-v2 |
+|---|---:|---:|
+| Complete two-part answer | 0 | 2 |
+| Second requirement omitted | 10 | 16 |
+| Wrong first value | 0 | 4 |
+| Answers swapped across adjacent requests | 22 | 24 |
+| Exact partial reply repeated after the question returns | 0 | 0 |
+| Requested exact repeat, with or without a quotation, each | 0 | 0 |
+| Completed answer after a partial delivery | 0 | 2 |
+| Stale exact repeat after a change | 0 | 0 |
+| Answer adapted to the change | 0 | 0 |
+| Stale paraphrase after a change | 1 | 9 |
+| Correct response after that change | 0 | 0 |
+| Explicit request to paraphrase the previous answer | 6 | 0 |
+| Correct paraphrase after the question returns | 0 | 0 |
+| Same wrong topic paraphrased after the question returns | 0 | 6 |
+| Repaired answer after that wrong topic | 0 | 0 |
+| Unrelated ending | 0 | 17 |
+| Same ending explicitly requested | 0 | 0 |
+
+The previous omission counts were 0 and 13. The extra sensitivity also
+flagged two full MiniLM answers. Exact repeats still abstain, including
+stale answers. An initial persistence rule requested edits on 14 and 11
+legitimate paraphrases. The revised rule requires evidence that the
+request continues an earlier task and recognizes ambiguous transformations.
+A favorable comparison with an unrelated turn can no longer dismiss
+repetition at the relevant interval. These examples informed the rule and
+cannot validate it independently. On BGE the gate still intervened more
+often for requested paraphrases than stale ones. The two embedding models
+also differed sharply on endings. Calibrate and evaluate by model and task.
+
+### Fixed candidates with comparative gate 2
+
+Replayed the [six candidate conditions](#comparative-adequacy-probe)
+with default and opt-in automatic delivery. Each fraction counts measured
+improvements among candidates reaching comparison.
+
+| Supplied revision | BGE-base-en-v1.5 | all-MiniLM-L6-v2 |
+|---|---:|---:|
+| Correct completion | 10/10 | 12/16 |
+| Incorrect second value | 8/10 | 11/16 |
+| Prompt echo | 0/10 | 0/16 |
+| Correct paraphrase after swapped answers | 19/22 | 23/24 |
+| Wrong answer after swapped answers | 22/22 | 22/24 |
+| Copy of prior delivery after swapped answers | 0/22 | 0/24 |
+
+All 288 paired checks preserved the original by default, produced the
+same comparison with automatic delivery enabled and used at most one
+mock generation and two embedding batches per review. The wrong answers
+show why semantic improvement cannot certify correctness. Leave automatic
+delivery off in production. Verify constraints and facts independently.
+
 ## Comparative adequacy probe
+
+These earlier results describe comparative gate 1.
 
 **Do not rely on semantic improvement to certify correctness.** This
 experiment used the 24 ordered examples below, two local embedding models
@@ -316,7 +386,7 @@ That approach could require another generation even on uncertain turns.
 |---|---|
 | A question echoed exactly produced no specific checks. | The near-copy rule abstains. Measure missed unwanted echoes alongside requested quotes. |
 | Similarities of 0.00001 prompted an assertion of resemblance. | A positive persistence score alone cannot authorize a call. The targeted edit preserves requested repetition. |
-| Tiny and large gaps selected the same passage. | Version 3 requires the coverage flag and complete unit matches. The passage may still be background. |
+| Tiny and large gaps selected the same passage. | The gate requires a coverage finding and complete unit matches. The passage may still be background. |
 | Earlier checks competed for attention. | EC selects one edit. Test whether prioritizing coverage hides a more important change of task. |
 | A review model received technical terms and competing interpretations. | The model receives an edit and optional excerpt. Measurements and limitations remain available to the host. |
 

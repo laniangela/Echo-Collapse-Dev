@@ -64,16 +64,18 @@ current pairing. It preserves the size of each observation and explains
 when a comparison is unresolved. A shared margin avoids counting two
 comparisons against the same current similarity as independent votes.
 
-[Version 3](DIAGNOSTICS.md#defect-assessment) applies provisional thresholds
-in the diagnosis. It preserves continuous values even when they fall below
-a threshold. Both the initial draft and a remeasured candidate receive
-an assessment. Only the initial draft is eligible for a correction call.
+[Version 4](DIAGNOSTICS.md#defect-assessment) applies provisional thresholds
+and records every qualifying relationship in `diagnosis.findings`. Each key
+identifies a measured magnitude. Fourteen of the 18 interactions can support
+or limit a finding. The [other four](DIAGNOSTICS.md#interaction-roles)
+preserve alternatives and historical context. Both drafts use the same
+rules. Continuous measurements survive even when no finding qualifies.
 
 #### Intervention gate
 
 The gate records evidence of topical fit, reasons to reconsider and
 uncertainty. The field name `adequacy` stays stable for existing clients.
-Version 4 drops the answer-quality estimate. A null target can mean EC
+Version 5 selects from the recorded findings. A null target can mean EC
 found no reason to intervene or lacked enough evidence to decide. Preserve
 competing interpretations without assigning named defect or intervention
 categories. Missing history limits what EC can assess. It supplies no
@@ -99,21 +101,25 @@ Without opt-in it stops at `measured`. With `reconsider=True`, it returns
 finding into one instruction. The model can leave the draft unchanged.
 Near copies and unavailable semantic evidence still cause abstention.
 
-The [decision rule](DIAGNOSTICS.md#decision-rule) considers the following
-evidence in order.
+The [decision rule](DIAGNOSTICS.md#decision-rule) selects one of eight
+measurement sources. They share the same correction flow. Each source
+supplies a concrete edit, with no defect classification or severity label.
 
-1. A qualifying coverage gap with all units measured can stand on its own,
-   including on the first turn. Ask for completion and quote a uniquely
-   weakest unit as data when available.
-2. Otherwise, if both historical comparisons favor the same earlier
-   exchange, use the strongest qualifying paired margin. Persistence at
-   that lag can refine the instruction about reuse.
-3. If contact is weak at both whole-text and sentence levels, use the
-   strongest qualifying earlier delivery to resolve references.
+1. Prefer a fully measured coverage finding. Preserve answered parts and
+   quote a uniquely weak request unit when available. If the ending loses
+   contact and density also falls, focus the ending while keeping caveats.
+2. For a paired historical margin, address the current task. For persistent
+   material, adapt it to changed constraints. For a recurring request with
+   weak replies, supply an outstanding result. Preserve requested repetition.
+3. For opposed movement, follow what changed. For sustained historical loss,
+   finish the current task. For weak contact, give the requested result
+   directly and use a prior delivery only when the diagnosis identifies one.
 
-Conflicting historical comparisons block a historical target. An
-experimental score alone cannot trigger generation. These rules need
-[validation across embedding models](SEMANTIC_AUDIT.md#diagnosis-and-adequacy-version-3).
+A local finding can survive strong topic fit. For recurrence and persistence,
+check counterevidence at the matching exchange. Other historical targets
+retain cross-turn conflict checks. Ambiguous transformations can block
+historical edits. See the [offline replay](SEMANTIC_AUDIT.md#interaction-diagnosis-replay)
+for limits of the provisional rules.
 
 The model receives host instructions, supplied visible exchanges, the
 current request, draft and targeted edit. It returns only a reply. Scores,
@@ -136,6 +142,10 @@ the controller reuses vectors by exact text, including request units,
 earlier exchanges and unchanged reply units. It embeds missing texts
 together. Segmentation and sampling run again because an edit can move
 the middle and ending blocks. Both profiles use the same formulas.
+The comparison tracks the original magnitude and every concurrent finding.
+A revision cannot pass by hiding a second concern or losing an interaction
+used in the original diagnosis. An ending repair must also improve ending
+contact and density. Historical repairs must improve current contact.
 
 The host receives `original_reply`, `candidate`, `reply`, `before`, `after`,
 `changes`, `interaction_changes`, `defect_changes`, `comparative_adequacy`

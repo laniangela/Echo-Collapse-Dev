@@ -7,10 +7,9 @@ leave a request for the next step unanswered.
 
 **Version 5** reports 14 signed differences, 18 experimental interactions
 and the counts of sampled prompt and reply units. Read the [API guide](#reading-the-running-profile)
-for field names and migration from earlier profiles. The experimental interactions
-are visible in the console and saved for comparison. They do not determine
-[adequacy](#automated-adequacy), authorize generation or set review labels.
-Persistence can refine an [eligible correction](ARCHITECTURE.md#3-optional-correction).
+for field names and migration from earlier profiles. The [diagnosis](#interaction-roles) uses 14 interactions in
+joint findings. Four alternatives or historical readings remain available
+for comparison. An interaction never authorizes generation by itself.
 
 See the [semantic audit](SEMANTIC_AUDIT.md) for the 32 calculations and
 [behavioral checks](SEMANTIC_AUDIT.md#behavioral-checks-after-the-revisions).
@@ -37,7 +36,7 @@ when testing a combined formula.
    A product has no probability interpretation here.
 4. Keep thresholds downstream. A threshold can flag a relationship for
    assessment. Whether it matters depends on the request, competing
-   evidence and missing context. No formula below triggers intervention.
+   evidence and missing context. Keep the diagnosis separate from the decision to request an edit.
 
 The [paper findings](FACTOR_FINDINGS.md) motivate questions about sentence
 alignment, prompt return and answer recurrence. They establish neither
@@ -434,7 +433,9 @@ measured independently. Its two displacements must have nonzero length
 and the profile must use semantic embeddings. The loss requires both
 directions. Exact repetition makes direction unavailable while recurrence
 can still be measured. A shorter correct answer can also reduce agreement.
-These readings have no effect on the adequacy decision.
+The diagnosis uses the three contact summaries and current direction
+with corroborating evidence. Previous direction and direction loss stay
+available for inspection.
 
 ### Alternatives to leave out
 
@@ -449,7 +450,7 @@ These readings have no effect on the adequacy decision.
   topic shift still matters now adds an unverified condition. Keep the
   time sequence until that condition has independent support.
 
-## Validation before using interactions for decisions
+## Validation before relying on the provisional rules
 
 - Check the worked examples, reversed signs, ties, unavailable references
   and single-unit cases. Hold the text fixed and vary all prototype scores.
@@ -496,7 +497,7 @@ The [continuous controller](../echo_collapse/continuous.py) returns it under
 | `missing` | Unavailable input names and unmet sampling requirements, including `two_prompt_units` and `two_reply_units`. |
 | `status` | `measured` for complete inputs and sampling, `partial` for incomplete profiles with a comparison, `insufficient_evidence` when no comparison is available. |
 | `defect_assessment` | Optional, independently versioned evidence for a possible defect. Older profiles without this field remain readable. |
-| `version`, `adequacy` | Profile version 5. Gate version 4 consumes defect assessment version 3. Older cards retain their original estimates. |
+| `version`, `adequacy` | Profile version 5. Gate version 5 consumes defect assessment version 4. Older cards retain their original estimates. |
 
 **Reading older records.** Review cards preserve the profile that was
 recorded. Version 4 used `original_reply_similarity_prevN` and
@@ -518,11 +519,15 @@ when the gate selects a finding and the host enables reconsideration.
 
 ## Defect assessment
 
-Read `profile.defect_assessment` on a new measured turn. Version 3 adds
-`diagnosis` alongside the continuous observations. It holds the cross-turn
-contrasts that cleared the margin, coverage and contact flags, availability
-of complete unit matches, and near-copy limits. Missing current contact
-or local hash embeddings yield a null diagnosis.
+Read `profile.defect_assessment.diagnosis.findings` on a new measured
+turn. Version 4 keys every qualifying finding by the corresponding
+`magnitudes` entry. Each finding stores an observation, the contributing
+interaction values and a potential target. A null target preserves a
+concern with insufficient support for an edit. The final selection is
+`profile.adequacy.target`. Empty findings and an unavailable diagnosis
+are different. Hash embeddings or missing current contact yield a null
+diagnosis. Older cards retain the findings and limits originally recorded.
+
 The [implementation](../echo_collapse/defect_assessment.py) reports
 `evidence`, `counterevidence` and `uncertainty`. Each observation names its
 source, magnitude and meaning. A source identifies a calculation. EC
@@ -541,10 +546,10 @@ fields on older cards remain absent.
 | Source | Question and magnitude | Limit |
 |---|---|---|
 | `joint_contact_shortfall` | How far below full similarity are **both** whole-text and peak unit contact? Take the smaller shortfall, `1 − max(clip(C), K)`, in [0, 1]. | Full similarity can be an echo. A useful answer may be far from the request in wording or form. |
-| `coverage_gap` | How unevenly do request units match? Use K − V in [0, 1] and retain the density-weighted variant as context. | A weakly matched unit may be background information. Uniformly weak contact gives zero gap. |
+| `coverage_gap` | How unevenly do request units match? Use K − V in [0, 1] and check for an isolated loss in a focused draft. | A weakly matched unit may be background information. Uniformly weak contact gives zero gap. |
 | `paired_margin` | At each lag i, compute a = Tᵢ − C and b = Xᵢ − C. If both favor the earlier pairings, report min(\|a\|, \|b\|) as evidence. If both favor current contact, report the same magnitude as counterevidence. Range [0, 2]. | A tie or opposing signs leave direction unresolved. Preserve conflicts across turns. A legitimate return to an earlier topic can favor the earlier prompt. |
 | `prior_request_persistence` | How much does a repeating draft still favor an earlier request after a change? Reuse the [persistence product](#persistence-across-a-change-of-request) in [0, 1]. | This remains measurable if a paired comparison ties. The user can request repetition. |
-| `recurrence_with_weak_contact` | How much do both sides recur while their mutual contact remains weak? Use the existing product in [0, 1] with the return-sensitive alternative as context. | Neither product establishes that the user rejected an answer. |
+| `recurrence_with_weak_contact` | How much do both sides recur while their mutual contact remains weak? Keep the base product for comparison. The return-sensitive variant has its own magnitude and shares this observation. | Neither product establishes that the user rejected an answer. |
 
 For example, with current contact 0.40 and cross-turn matches 0.80 and
 0.60, both favor earlier pairings by at least 0.20. The shared margin
@@ -573,21 +578,38 @@ and [−2, 2] across exchanges. The other three formulas range from 0 to 1.
 earlier pairings and negative for counterevidence. The evidence lists
 report absolute magnitudes with the direction expressed in words.
 
-### How existing measurements contribute
+### Interaction roles
 
-| Evidence | Role of the existing comparisons and interactions |
-|---|---|
-| Current request and reply | Peak minus coverage and peak minus density remain separate. The latter asks how unevenly the reply stays connected. Whole-text, density and coverage weighting provide alternative views of those gaps. |
-| Earlier requests and deliveries | Both cross-turn comparisons supply each paired margin. Both recurrence differences supply excess persistence. Shared reference at the matching lag provides context. The prior-request product can still express persistence if the two cross-turn comparisons disagree. |
-| Repetition | Weak-contact recurrence carries the return-sensitive variant, signed prompt return and the previous two deliveries’ recurrence gap as context. A requested repeat can be useful. |
-| Within the draft | Both adjacent differences establish the available path. Minimum contact, trend and reversal explain the ending margin. |
-| Across exchanges | Both adjacent changes establish the historical comparison. Historical trend, recovered contact and the maximum locate a loss in context. |
-| Movement | Magnitude-sensitive alignment enters the opposition formula. Earlier and current direction cosines and their difference remain contextual because tiny steps can produce extreme angles. |
+These are the 18 interaction formulas in version 6. The first 14 have
+a demonstrated path to changing a finding. A guard can withhold support.
+The last four have no diagnostic threshold. The 14 intermediate differences
+are separate inputs. The [inventory](SEMANTIC_INVENTORY.md) gives examples
+of successful answers that could produce similar signals.
 
-These observations share operands. EC never counts them as independent
-votes. The displayed density gap can reflect a useful qualification.
-When a revision omits a sampled block, its endpoint margin becomes
-unavailable. Treating that disappearance as a gain would reward truncation.
+| Interaction | Direction and joint role | Counterexample or limit |
+|---|---|---|
+| `density_weighted_coverage_gap` | Higher means more selective engagement in a focused reply. Require an isolated weak request unit and complete sampling. | Background information may need no answer. |
+| `coverage_weighted_density_gap` | Higher means reply units vary in contact despite coverage. Require a weak, declining ending. | A necessary caveat can lower density. |
+| `minimum_contact` | A low floor matters when the ending is the low point. | One weak middle passage can recover. |
+| `two_step_trend` | Positive values measure a decline sustained across two steps. Require a low ending and density loss. | An example can move away from the wording of a question. |
+| `middle_reversal` | A negative value can support a fall after a middle peak. A positive value describes recovery. | A final qualification can be useful. Treat decline and a peak as alternatives. |
+| `prior_request_persistence` | Higher means reuse after a change with continued pull toward the previous request. Require excess persistence and a link to that request. | A requested rephrasing can look similar. |
+| `shared_reference_prev1` | A strong common reference to the most recent delivery withholds the persistence finding for that exchange. | Following up on a prior answer can justify reuse. |
+| `shared_reference_prev2` | Apply the same guard to the older exchange independently. | Matches to different deliveries cannot establish one common reference. |
+| `recurrence_with_prompt_return` | Higher means both sides recur under weak contact and the request favors the previous question over the answer. | A useful repeated short answer can have low contact. |
+| `prompt_answer_movement_alignment` | More negative values contribute to opposed contact loss when current contact also falls. | The magnitude depends on both step lengths. |
+| `current_directional_agreement` | Require actual opposition, with both steps large enough to interpret. | An angle alone is unstable on small movements. |
+| `historical_contact_trend` | Two losses support reconsideration when current whole and peak contact are low and the draft favors the last request. | A change of task or format can reduce contact. |
+| `maximum_contact` | A low ceiling across three exchanges supports weak contact when the request returns. | Three valid brief answers can all score low. |
+| `recovered_contact` | A material rebound withholds that three-exchange finding. | Recovery measures similarity, without certifying a fix. |
+| `weighted_coverage_gap` | A larger gap weighted by whole-text and peak contact remains a benchmark. | It did not improve the earlier omission ranking over the raw gap. |
+| `recurrence_with_weak_contact` | The broader recurrence product remains a benchmark for prompt return. | It cannot distinguish a follow-up as directly. Both products share most factors. |
+| `previous_directional_agreement` | Historical context for the starting direction. | It is constant across revisions of this draft. |
+| `directional_agreement_loss` | Larger means movement became less aligned. Keep for inspecting changes between transitions. | With fixed history this reverses the current direction ranking. Correct shortening also raised loss in controls. |
+
+The [joint tests](../tests/test_interaction_diagnosis.py) exercise all 14
+inputs in selected findings. Arithmetic coverage cannot establish
+behavioral accuracy. See the [offline replay](SEMANTIC_AUDIT.md#interaction-diagnosis-replay).
 
 **Locating uneven coverage.** The console and controller reuse the best
 match already calculated for each sampled prompt unit. `unit_matches`
@@ -626,30 +648,44 @@ another correction. Older review cards keep their stored estimates.
 
 ### Decision rule
 
-The [diagnostic thresholds](../echo_collapse/defect_assessment.py) are
-engineering hypotheses awaiting calibration. Version 3 reuses the numeric
-values from version 2. It changes how coverage affects the decision.
+[Diagnosis version 4](../echo_collapse/defect_assessment.py) uses provisional
+engineering thresholds. The original paper supplied no cutoffs. Keep their
+scales separate. For example, 0.12 on a weighted gap can result from a
+0.20 shortfall at weight 0.60. The opposition product divides by two,
+so 0.10 opposition with 0.20 lost contact gives 0.01. These are reference
+points for testing, pending independent calibration. A tolerance of
+10⁻¹² protects computed differences at the boundary from rounding.
 
-1. Abstain on unavailable semantic evidence or similarity of at least 0.98
-   to the request or a prior delivery. Repetition can be appropriate.
-2. For at least two request units and one reply unit, flag a peak minus
-   coverage gap of at least 0.20. The flag warrants reconsideration if
-   every request and reply unit was sampled and the best matches are
-   available for all request units. A first turn can qualify. A partial
-   sample can flag concern but cannot authorize a coverage edit on its own.
-3. For the historical decision, compare the request and draft with each
-   prior exchange. Pair the draft with the earlier request and the request
-   with the earlier delivery. Subtract current similarity from each match.
-   Below −0.05 supports current fit. Above +0.05 raises concern.
-   Abstain on conflicting directions or partial adverse coverage evidence
-   alongside support.
-4. Require both gaps at one interval to point the same way. If both favor
-   the current pairing, leave the draft alone. Record uncertainty when
-   current similarity is below 0.30. If both favor earlier pairings, select
-   the largest shared margin.
-5. If no pair qualifies, weak whole-text and best unit similarity (both
-   below 0.20) can still warrant intervention when the request favors a
-   prior delivery by more than 0.05. Otherwise abstain.
+The [version 5 gate](../echo_collapse/adequacy.py) considers these sources
+in table order. It prefers local evidence that can identify where to edit.
+Within a source the larger margin wins, with ties going to the more recent
+exchange. Keep every finding available for comparative review. Use
+Xᵢ = S(P,Fᵢ) and Yᵢ = S(D,Fᵢ) with the [profile notation](#how-to-read-an-exchange).
+
+| Eligible source | Evidence required for one possible edit |
+|---|---|
+| `coverage_gap` | K − V ≥ 0.20, or at least two reply units with L × (K − V) ≥ 0.12 and isolated shortfall ≥ 0.20. Require at least two request units and complete matches across both sides. An incomplete raw gap remains a concern only. |
+| `ending_margin` | Complete sampling with at least five reply units. Ending margin ≥ 0.10, minimum contact < 0.30 and V × (K − L) ≥ 0.12. Require trend ≥ 0.10 or reversal ≤ −0.10. |
+| `paired_margin` | Tᵢ − C and Xᵢ − C both exceed 0.05 at the same interval. |
+| `excess_persistence` | Excess ≥ 0.20, Yᵢ ≥ 0.60 and shared reference < 0.60. Require Uᵢ ≥ 0.30 and Uᵢ − Xᵢ ≥ 0.10 so there is evidence of a continuing task. At lag one also require the change-weighted persistence product ≥ 0.10. |
+| `recurrence_with_prompt_return` | Return-sensitive recurrence ≥ 0.25 with U₁ and Y₁ each ≥ 0.60, A₁ and C each < 0.30. |
+| `opposed_contact_loss` | Product ≥ 0.01, current directional agreement ≤ −0.25, C < 0.30 and both U₁ and Y₁ ≤ 0.95. |
+| `historical_margin` | Two successive contact losses each ≥ 0.10, C and K each < 0.30 and T₁ − C > 0.05. |
+| `joint_contact_shortfall` | C and K each < 0.20. Prefer the strongest reference Xᵢ − C > 0.05. Otherwise require maximum contact < 0.20, recovery < 0.10, U₁ ≥ 0.60 and U₁ − X₁ ≥ 0.20. Without corroboration preserve the weak-contact concern alone. |
+
+**Abstention and conflict.** Missing operands leave the affected test
+unresolved. A near copy of the prompt or either delivery (similarity ≥ 0.98)
+blocks any edit. A qualifying local finding can survive favorable topic
+comparisons. A historical edit is ambiguous if Yᵢ ≥ 0.60 and excess
+persistence ≥ 0.20 but Uᵢ and Xᵢ are both below 0.30. A request to transform
+a previous answer can have that pattern. See `history_limits`.
+
+Either signed cross-turn difference below −0.05 favors the current pairing.
+For persistence and recurrence check that conflict at the **same** interval.
+Beating an unrelated earlier answer does not resolve repetition. Other
+historical findings abstain on conflicting directions across either lag.
+If both comparisons favor current contact at a lag, the gate can report
+no intervention. It records uncertainty if C is still below 0.30.
 
 For example, current similarity 0.65 against alternatives 0.30 and 0.40
 gives −0.35 and −0.25. Both support topic fit. If the two request units
@@ -666,7 +702,7 @@ models. Evaluate independently before relying on the provisional decision.
 
 After one changed and successfully remeasured candidate, the controller
 returns `review["comparative_adequacy"]`. Otherwise the field is `None`.
-[Version 1](../echo_collapse/comparative.py) uses an exploratory 0.05
+[Version 2](../echo_collapse/comparative.py) uses an exploratory 0.05
 tolerance for changes, separate from the thresholds for diagnosing a
 single draft. The tolerance requires calibration. The comparison uses
 only the two profiles and makes no provider calls.
@@ -675,13 +711,17 @@ only the two profiles and makes no provider calls.
 original and revised magnitudes B and A, compute
 `reduction = max(0, B) − max(0, A)`. A paired margin that changes from
 0.30 to −0.20 earns 0.30 of reduction. Crossing to the other side
-supplies no extra credit. Require reduction greater than 0.05.
+supplies no extra credit. Require reduction greater than 0.05, except
+for the smaller opposition product, which must fall by more than 0.005.
+The product still needs a material contact gain.
 
 - For coverage, also require a gain greater than 0.05 in average coverage
   and in every original weakest unit’s best match. Weakest positions are
   fixed before reviewing the revision. Lowering the strongest match alone
   can shrink the gap without repairing an omission.
-- For a paired margin or joint shortfall, require an increase in current
+- For an ending, require increases greater than 0.05 in both ending
+  contact and density. Weakening the opening cannot establish a repair.
+- For each historical target, require an increase in current
   request–draft similarity greater than 0.05 and a final value of at least
   0.30. This prevents a gain based only on losing contact with the older
   request or matching a single sentence.
@@ -692,17 +732,19 @@ matches at the same request positions in `unit_changes` for multi-unit
 requests. Record losses exceeding 0.05 in `regressions`. Any such loss
 blocks replacement. Gains elsewhere cannot cancel it.
 
-**New and remaining concerns.** For each draft collect the flagged coverage
-gap, weak joint contact and any paired margin above the diagnostic margin
-at each lag. Given sets B and A, `introduced` is A minus B and `remaining`
-is their intersection. Either set being nonempty blocks replacement.
+**New and remaining concerns.** Compare all keys in `diagnosis.findings`,
+including concerns without an eligible edit and findings hidden by target
+selection. Given original and revised sets B and A, `introduced` is A minus
+B and `remaining` is their intersection. Either set blocks replacement.
 An empty candidate intervention target alone cannot show that the original
 issue cleared. A conflict can also suppress target selection.
 
 **Availability.** Require semantic measurements, complete sampling,
 comparable request positions and the same original target. Treat a
 missing previously measured paired or ending margin, or a near-copy
-warning, as inconclusive. No value is imputed for a lost measurement.
+warning, as inconclusive. Both diagnoses need the findings field and
+the candidate must retain every interaction used in the original findings.
+No value is imputed for a lost measurement.
 
 | Status | Meaning |
 |---|---|

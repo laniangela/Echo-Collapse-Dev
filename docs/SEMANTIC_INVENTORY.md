@@ -8,8 +8,8 @@ mathematics. Decide when to flag a possible issue separately.
 These eight questions are design candidates. They can overlap. They are
 neither eight required scores nor eight types of failure. The [version 5
 profile](DIAGNOSTICS.md#reading-the-running-profile) provides 14 intermediate
-differences and 18 experimental interactions. The diagnosis applies provisional
-thresholds. The [intervention gate](DIAGNOSTICS.md#automated-adequacy) reads
+differences and 18 experimental interactions. The [interaction roles](DIAGNOSTICS.md#interaction-roles)
+connect these meanings to the provisional diagnosis and its counterexamples. The [intervention gate](DIAGNOSTICS.md#automated-adequacy) reads
 the resulting findings.
 
 ## Reading the inventory
@@ -349,22 +349,25 @@ establish relative similarity. Causal dependence remains unresolved.
 
 #### Decision for historical comparisons
 
-Use trend, recovered contact and maximum contact to describe context. Require all three observations for each summary.
+Require all three contact observations for trend, recovery and maximum.
 With one completed exchange, preserve the available single change.
 A missing delivery leaves its slot empty. Never substitute a draft.
 
-Trend and recovery summarize the existing differences. Maximum contact
-also uses the absolute levels. Test whether reviewers
-can distinguish the cases above more reliably with
-the summaries than with the ordered observations alone. Count each
-relationship once and keep historical context outside intervention decisions.
+Trend can corroborate low current contact when the draft still favors
+the last request. A low maximum can support a returning request after
+persistently weak contact. Recovery can withhold that support. Current
+direction helps distinguish opposing movements from mere topic change.
+Previous direction and its difference from current direction remain
+historical context. Test these [joint conditions](DIAGNOSTICS.md#decision-rule)
+against the ordered observations on independent conversations.
 
 ### Five readings of contact within a draft
 
 **Experimental implementation.** Interaction version 4 introduced a summary of these
 five patterns in three readings. The original block similarities and
-adjacent differences stay visible. These readings do not enter the
-adequacy rule, correction prompt or delivery decision.
+adjacent differences stay visible. A low ending can support a targeted
+edit when density is also uneven and the trajectory shows sustained
+decline or a fall after a middle peak. A rebound counters that reading.
 
 Hold the sampled prompt fixed. Let O, M and E be its contact with the
 opening, middle and ending blocks, each clipped to [0, 1]. The
