@@ -1,13 +1,13 @@
 # Echo Collapse architecture
 
-EC’s primary goal is to assess **conversational adequacy**. How well does a
-draft address the current request while respecting relevant prior context?
-The assessment should stand on its own. The host can use it without
-requesting another answer. Redrafting is an optional application.
+EC measures how a draft relates to the current request and visible history.
+Its intervention gate answers one question. Does the diagnosis warrant
+asking the model to reconsider a particular part of the draft?
+The model can retain the draft. Human reviewers assess answer quality.
 
 **Implementation status.** The [continuous controller](../echo_collapse/continuous.py)
-returns defect evidence and a separate provisional adequacy estimate.
-Both read the same profile. The [provisional rule](DIAGNOSTICS.md#automated-adequacy)
+computes a diagnosis, then passes it to the intervention gate. The gate
+selects at most one finding for reconsideration. The [provisional rule](DIAGNOSTICS.md#automated-adequacy)
 needs independent validation. A host can permit a correction with
 `reconsider=True`. EC decides whether to request one using the measured
 relationships. The host decides whether to accept a revision. The console, gateway
@@ -20,9 +20,9 @@ and `ECController` deliver the original draft with no automatic redraft. See the
 | --- | --- | --- |
 | Measurement | Measure the prompt, draft and available history. | Values and input availability |
 | Diagnostics | Calculate continuous relationships. | Signed comparisons and interaction formulas |
-| Defect assessment | Describe potential problems, competing evidence and limits. | Magnitudes with supporting observations and uncertainty |
-| Adequacy | Estimate conversational fit using the existing provisional rule. | An estimate with reasons for support, concern or uncertainty |
-| Optional correction | When enabled and warranted, give the model one targeted edit. | The original draft or a proposed revision |
+| Diagnosis | Apply provisional thresholds to measured relationships. | Evidence, counterevidence, threshold crossings and limits |
+| Intervention gate | Decide whether a diagnosed finding warrants reconsideration. | One optional target and the evidence behind the decision |
+| Model intervention | When enabled, let the model apply the targeted edit if needed. | The original draft or a proposed revision |
 | Verification of a redraft | Remeasure the revision and let the host assess its quality. | A comparison of the two answers and a delivery decision |
 
 ### 1. Measurement
@@ -44,9 +44,8 @@ The [semantic inventory](SEMANTIC_INVENTORY.md) defines the relationships
 that guide formula design. Version 5 exposes 14 signed differences as
 intermediate mathematical components. A diagnostic can combine components
 and measurements when their joint behavior answers a distinct question.
-Eighteen such interactions are experimental. The current adequacy rule still
-reads selected components and measurements directly. Thresholds enter
-only at assessment.
+Eighteen such interactions are experimental. Continuous values stay
+available before any thresholds are applied.
 
 Preserve the direction, magnitude, operands, time interval and availability
 of each [relationship](DIAGNOSTICS.md). Record the formula version so a
@@ -63,16 +62,17 @@ current pairing. It preserves the size of each observation and explains
 when a comparison is unresolved. A shared margin avoids counting two
 comparisons against the same current similarity as independent votes.
 
-[Version 2](DIAGNOSTICS.md#defect-assessment) adds no model calls, routing
-categories, severity cutoffs or automatic corrections. Both the initial
-draft and a remeasured candidate receive an assessment. The initial
-assessment informs optional reconsideration. The provisional adequacy
-estimate stays outside the model request. Calibration and delivery remain separate.
+[Version 3](DIAGNOSTICS.md#defect-assessment) applies provisional thresholds
+in the diagnosis. It preserves continuous values even when they fall below
+a threshold. Both the initial draft and a remeasured candidate receive
+an assessment. Only the initial draft is eligible for a correction call.
 
-#### Conversational adequacy
+#### Intervention gate
 
-The assessment explains which observations support the draft,
-which raise concerns and what the evidence leaves unresolved. Preserve
+The gate records evidence of topical fit, reasons to reconsider and
+uncertainty. The field name `adequacy` stays stable for existing clients.
+Version 4 drops the answer-quality estimate. A null target can mean EC
+found no reason to intervene or lacked enough evidence to decide. Preserve
 competing interpretations without assigning named defect or intervention
 categories. Missing history limits what EC can assess. It supplies no
 evidence for either conclusion.
@@ -83,39 +83,35 @@ similarity occurs in both cases. The request determines whether repeating
 the step is useful. When the measurements cannot distinguish the cases,
 report uncertainty.
 
-Embedding relationships alone cannot establish factual accuracy, logical
-validity or satisfaction of every requirement. The shared profile builder runs
-[assessment version 2](../echo_collapse/adequacy.py) on its existing inputs.
-At both lags the reference is the delivered answer. Prior draft similarities
-remain available for inspection only. The result is separate from the human
-response verdict. The host decides
-whether further action is warranted.
+The [intervention gate](../echo_collapse/adequacy.py) takes the defect assessment
+as its only input. A draft can track the current topic better than both
+earlier exchanges and still omit a requirement. Those comparisons describe
+topic fit. They cannot clear a fully measured coverage finding. The gate
+retains both observations so the host can inspect the decision.
 
 ### 3. Optional correction
 
 The [continuous controller](../echo_collapse/continuous.py) measures first.
-Without opt-in it stops at `measured`. With `reconsider=True`, EC requires
-`likely_inadequate` and a matching defect observation. It returns `skipped`
-otherwise. First turns, near copies, conflicting evidence and hash vectors
-abstain under the existing adequacy rule. This can miss genuine omissions
-and unwanted repeats. No model resolves uncertain cases.
+Without opt-in it stops at `measured`. With `reconsider=True`, it returns
+`skipped` when `adequacy.target` is empty. Otherwise it converts that
+finding into one instruction. The model can leave the draft unchanged.
+Near copies and unavailable semantic evidence still cause abstention.
 
-The gate uses the same comparisons as adequacy. Agreement between these
-layers is not independent confirmation. There are two eligible situations.
+The [decision rule](DIAGNOSTICS.md#decision-rule) considers the following
+evidence in order.
 
-1. Both cross-turn comparisons clear the existing contrary margin for the
-   same prior exchange, and its paired defect margin is positive.
-2. Both whole-text and best unit contact are weak, joint shortfall is
-   positive and the request favors a prior delivery by the existing margin.
+1. A qualifying coverage gap with all units measured can stand on its own,
+   including on the first turn. Ask for completion and quote a uniquely
+   weakest unit as data when available.
+2. Otherwise, if both historical comparisons favor the same earlier
+   exchange, use the strongest qualifying paired margin. Persistence at
+   that lag can refine the instruction about reuse.
+3. If contact is weak at both whole-text and sentence levels, use the
+   strongest qualifying earlier delivery to resolve references.
 
-EC selects one instruction. If the existing coverage rule also flags a
-gap, prioritize completion and optionally quote the uniquely weakest
-request unit as data. Otherwise use the largest qualifying paired margin
-to focus the edit on the current task. Persistence at that lag adds a
-reminder to update reused material while preserving requested repetition.
-If only the second situation applies, use the strongest qualifying prior
-delivery to resolve references. A positive experimental score alone cannot
-trigger generation.
+Conflicting historical comparisons block a historical target. An
+experimental score alone cannot trigger generation. These rules need
+[validation across embedding models](SEMANTIC_AUDIT.md#diagnosis-and-adequacy-version-3).
 
 The model receives host instructions, supplied visible exchanges, the
 current request, draft and targeted edit. It returns only a reply. Scores,
@@ -178,11 +174,11 @@ signals have no influence on the comparisons or reply.
 grouped evidence fields. Clients should read `profile.comparisons` by
 operand name. The 18 experimental interactions stay separate in
 `profile.interactions`. They reuse existing vectors and never enter the
-adequacy rule. The gateway retains neutral routing headers for compatibility.
+intervention decision. The gateway retains neutral routing headers for compatibility.
 
 ## Review history
 
-New review cards preserve both assessments inside the profile.
+New review cards preserve the diagnosis and the gate result inside the profile.
 The review form keeps both hidden so reviewers can independently record
 human adequacy and confidence. The report counts
 them separately from historical intervention judgments. Prior cards retain
@@ -195,9 +191,9 @@ no detector scores.
 Review the original draft against the request and prior context before
 showing reviewers any redraft or routing decision. Include adequate,
 inadequate and ambiguous examples with similar measurements. On held-out
-conversations, report false alarms, missed problems and uncertain assessments
-with counts and rates. A successful redraft alone cannot validate the
-assessment of the original.
+conversations, report unnecessary interventions, missed problems and
+abstentions with counts and rates. Compare the original and revised
+answers separately to measure the benefit of the edit.
 
 ## Validation checks
 

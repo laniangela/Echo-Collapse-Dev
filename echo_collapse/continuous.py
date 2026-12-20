@@ -85,46 +85,34 @@ def _measure(model, prompt, draft, history, vectors):
 
 
 def correction_target(profile, prompt):
-    """Use only defect evidence matching the provisional adequacy rule."""
-    adequacy = profile["adequacy"]
-    assessment = profile["defect_assessment"]
-    if adequacy["estimate"] != "likely_inadequate" or assessment["status"] == "unavailable":
+    """Render the gate's selected observation as one edit instruction."""
+    target = profile["adequacy"]["target"]
+    if target is None:
+        return None
+    evidence = profile["defect_assessment"]["evidence"]
+    source = target["source"]
+    lag = target.get("lag")
+    observation = next((item for item in evidence if item["source"] == source and
+                        (source != "paired_margin" or item["lag"] == lag)), None)
+    if observation is None:
         return None
 
-    contrary = {item["comparison"]: item["value"] for item in adequacy["contrary"]}
-    evidence = [item for item in assessment["evidence"] if item["magnitude"] > 0]
-    sources = {item["source"] for item in evidence}
-    # Both contrasts must clear the existing adequacy margin at the same lag.
-    paired = [item for item in evidence if item["source"] == "paired_margin"
-              and set(item["context"]).issubset(contrary)]
-    references = {}
-    if "cosine_user_reply" in contrary and "joint_contact_shortfall" in sources:
-        for lag in (1, 2):
-            key = f"prompt_final_reply_prev{lag}_similarity - cosine_user_reply"
-            if key in contrary:
-                references[lag] = contrary[key]
-    if not paired and not references:
-        return None
-
-    gap = next((item for item in evidence if item["source"] == "coverage_gap"), None)
-    if gap and "sentence_alignment_contact_score - sentence_alignment_coverage_score" in contrary:
-        target = {"correction": "Complete the requirements of the current request. Preserve the parts "
-                                "already answered and leave background material as context."}
-        unit = gap.get("isolated_unit")
+    if source == "coverage_gap":
+        guidance = {"correction": "Complete the requirements of the current request. Preserve the parts "
+                                  "already answered and leave background material as context."}
+        unit = observation.get("isolated_unit")
         if unit:
             units, total = sampled_text_units(prompt)
             text = units[sampled_indices(total).index(unit - 1)]
-            target["request_excerpt"] = {"unit": unit, "text": text}
-            target["correction"] += " Address any unmet requirement in the quoted passage in its original context."
-        return target
+            guidance["request_excerpt"] = {"unit": unit, "text": text}
+            guidance["correction"] += " Address any unmet requirement in the quoted passage in its original context."
+        return guidance
 
-    lag = (max(paired, key=lambda item: item["magnitude"])["lag"] if paired
-           else max(references, key=references.get))
     interval = "one turn ago" if lag == 1 else "two turns ago"
-    if paired:
+    if source == "paired_margin":
         correction = (f"Use the exchange from {interval} as context. Answer the current request "
                       "instead of continuing the earlier request.")
-        if any(item.get("lag") == lag and item["source"] in
+        if any(item.get("lag") == lag and item["magnitude"] > 0 and item["source"] in
                ("excess_persistence", "prior_request_persistence") for item in evidence):
             correction += " Update reused material to reflect changed constraints. Keep requested repetition."
         return {"correction": correction}

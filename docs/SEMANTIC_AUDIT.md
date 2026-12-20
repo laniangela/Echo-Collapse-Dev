@@ -1,6 +1,40 @@
 # Semantic audit of the 32 profile calculations
 
-## Current outcome
+## Intervention gate version 4
+
+Version 4 retains the version 3 correction targets and drops the automated
+quality estimate. Replaying the nine original variants plus the swapped-answer control
+for 24 prompt pairs with
+each of two embedding models produced the same targets, evidence and
+abstention reasons in all 480 comparisons. The mock returned the draft
+unchanged. Human review of answer quality remains separate.
+
+## Diagnosis and adequacy version 3
+
+The gate now consumes the diagnosis. A fully sampled coverage gap of at
+least 0.20 can warrant reconsideration regardless of prior topic fit.
+Replayed the same synthetic cases with cached embeddings and a mock that
+returned the original draft. Counts below are requests for an edit per
+24 cases. They measure dispatch only.
+
+| Case | BGE-base-en-v1.5 | all-MiniLM-L6-v2 |
+|---|---:|---:|
+| Complete two-part answer | 0 | 0 |
+| Second requirement omitted | 0 | 13 |
+| Wrong first value | 0 | 3 |
+| Stale exact repeat after a change | 0 | 0 |
+| Requested exact repeat | 0 | 0 |
+| Answers swapped across adjacent requests | 22 | 24 |
+
+The old gate selected no omissions with either model. In this rerun the
+largest omission gap with BGE was 0.1843, below the diagnostic cutoff.
+MiniLM reached 0.3638. Its three wrong-value cases triggered on coverage,
+which cannot establish factual error. The near-copy safeguard still
+abstained on stale and requested repeats. Use independent labels and
+measure performance separately for each embedding model before calibrating.
+The experiment did not test generated revisions.
+
+## Profile 5 and adequacy version 2
 
 [Profile 5](DIAGNOSTICS.md#reading-the-running-profile) and adequacy 2
 implement the four delivered-answer substitutions from the original audit.
@@ -248,7 +282,7 @@ That approach could require another generation even on uncertain turns.
 |---|---|
 | A question echoed exactly produced no specific checks. | The near-copy rule abstains. Measure missed unwanted echoes alongside requested quotes. |
 | Similarities of 0.00001 prompted an assertion of resemblance. | A positive persistence score alone cannot authorize a call. The targeted edit preserves requested repetition. |
-| Tiny and large gaps selected the same passage. | Coverage guidance requires the existing coverage flag and a separately qualifying historical comparison. The passage may still be background. |
+| Tiny and large gaps selected the same passage. | Version 3 requires the coverage flag and complete unit matches. The passage may still be background. |
 | Earlier checks competed for attention. | EC selects one edit. Test whether prioritizing coverage hides a more important change of task. |
 | A review model received technical terms and competing interpretations. | The model receives an edit and optional excerpt. Measurements and limitations remain available to the host. |
 
@@ -261,6 +295,8 @@ unnecessary edits, successful corrections, new errors, generation calls,
 embedding usage and retries. Keep human judgments independent of EC.
 
 ### Correction gate probe before calibration
+
+These results describe the version 2 baseline before the gate consumed the diagnosis.
 
 With opt-in enabled, replayed 24 synthetic examples in nine variations
 using local BGE-base-en-v1.5 and all-MiniLM-L6-v2 embeddings. A mock

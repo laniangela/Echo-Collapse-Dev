@@ -111,15 +111,19 @@ def test_console_displays_and_preserves_assessment(monkeypatch):
     session = app.Session()
     monkeypatch.setattr(app, "SESSION", session)
     monkeypatch.setattr(session.model, "chat", lambda *args, **kwargs: "Use TLS.")
-    monkeypatch.setattr(session.model, "embed", lambda texts: [
-        [0, 1] if t == "Log errors" else [1, 0] for t in texts])
+    vectors = {"Log errors": [0, 1], "Use TLS. Log errors.": [.8, .6]}
+    monkeypatch.setattr(session.model, "embed", lambda texts: [vectors.get(t, [1, 0]) for t in texts])
     with TestClient(app.app) as client:
         page = client.post("/send", data={"user_input": "Use TLS. Log errors."})
         assert "Defect assessment" in page.text and "Request unit 2 · 0.000" in page.text
         row = client.get("/review/next").json()
         saved = client.get("/review/card", params={"id": row["id"]}).json()
         assert saved["profile"]["defect_assessment"] == row["profile"]["defect_assessment"]
-        assert saved["profile"]["defect_assessment"]["version"] == 2
+        assert saved["profile"]["defect_assessment"]["version"] == 3
+        assert saved["profile"]["defect_assessment"]["diagnosis"]["coverage_gap"]
+        assert saved["profile"]["adequacy"]["target"] == {"source": "coverage_gap"}
+        assert "Intervention gate" in page.text and "Reconsideration warranted" in page.text
+        assert "estimate" not in saved["profile"]["adequacy"]
         assert not saved["response_verdict"]
 
 

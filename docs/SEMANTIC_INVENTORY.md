@@ -8,8 +8,9 @@ mathematics. Decide when to flag a possible issue separately.
 These eight questions are design candidates. They can overlap. They are
 neither eight required scores nor eight types of failure. The [version 5
 profile](DIAGNOSTICS.md#reading-the-running-profile) provides 14 intermediate
-differences and 18 experimental interactions. The running adequacy rule still
-uses selected measurements and differences directly.
+differences and 18 experimental interactions. The diagnosis applies provisional
+thresholds. The [intervention gate](DIAGNOSTICS.md#automated-adequacy) reads
+the resulting findings.
 
 ## Reading the inventory
 

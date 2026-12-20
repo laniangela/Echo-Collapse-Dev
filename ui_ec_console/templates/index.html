@@ -80,9 +80,16 @@
         {% endif %}
         {% set assessment = profile.adequacy if profile else none %}
         {% if assessment %}
-        <section aria-label="Provisional adequacy">
-          <strong>Provisional adequacy · {{ assessment.estimate | replace('_', ' ') | capitalize }}</strong>
-          {% for label, observations in [('Supporting evidence', assessment.supporting), ('Contrary evidence', assessment.contrary)] %}
+        <section aria-label="Intervention gate">
+          {% if assessment.estimate is defined %}
+          <strong>Stored adequacy estimate · {{ assessment.estimate | replace('_', ' ') | capitalize }}</strong>
+          {% else %}
+          <strong>Intervention gate · {{ 'Reconsideration warranted' if assessment.target else 'Abstained' if assessment.uncertainty else 'No intervention' }}</strong>
+          {% endif %}
+          {% if assessment.target and assessment.target.source == "coverage_gap" %}
+          <p>A close match to the topic can still leave part of the request unanswered.</p>
+          {% endif %}
+          {% for label, observations in [('Evidence of topical fit', assessment.supporting), ('Reasons to reconsider', assessment.contrary)] %}
             {% if observations %}
             <p>{{ label }}</p>
             <ul>{% for item in observations %}<li>{{ item.observation }} ({{ '%+.3f' | format(item.value) }})</li>{% endfor %}</ul>
@@ -94,7 +101,7 @@
         {% if profile and profile.interactions %}
         <section aria-label="Experimental relationships">
           <strong>Experimental relationships</strong>
-          <p>For comparison only. These scores do not affect adequacy.</p>
+          <p>For comparison only. These scores do not trigger intervention.</p>
           {% for key, value in profile.interactions.items() %}
           <div>{{ key | replace('_', ' ') | capitalize }} · {{ 'unavailable' if value is none else '%.3f' | format(value) }}</div>
           {% endfor %}

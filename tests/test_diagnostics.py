@@ -260,6 +260,10 @@ def test_old_and_new_review_cards_keep_their_own_formulas(monkeypatch):
         assert record["profile"]["interactions"]["recurrence_with_weak_contact"] is None
         legacy = dict(record, id="previous-profile", review_card_id="previous-profile",
                       profile={"version": 3, "comparisons": {"prompt_return_after_reply_score": 0}})
+        old_gate = dict(record, id="earlier-gate", review_card_id="earlier-gate",
+                        profile=dict(record["profile"], adequacy={"version": 3, "estimate": "likely_adequate",
+                                                                  "target": None}))
+        assert "estimate" not in record["profile"]["adequacy"]
         previous = dict(record, id="first-v4", review_card_id="first-v4", profile=dict(record["profile"], version=4))
         previous["profile"].pop("interaction_version")
         previous["profile"]["interactions"] = {
@@ -288,9 +292,9 @@ def test_old_and_new_review_cards_keep_their_own_formulas(monkeypatch):
             k: v for k, v in record["profile"]["interactions"].items() if k not in REFERENCE_KEYS
         }
         with app.ANNOTATIONS_PATH.open("a") as log:
-            for card in (legacy, previous, second, third, fourth, fifth):
+            for card in (legacy, old_gate, previous, second, third, fourth, fifth):
                 log.write(json.dumps(card) + "\n")
-        for card in (record, legacy, previous, second, third, fourth, fifth):
+        for card in (record, legacy, old_gate, previous, second, third, fourth, fifth):
             saved = client.get("/review/card", params={"id": card["id"]}).json()
             assert saved["profile"] == card["profile"]
         assert client.get("/review/calibrate-report").status_code == 200
@@ -584,7 +588,7 @@ def test_console_and_review_preserve_sample_totals(monkeypatch):
         record = client.get("/review/next").json()
         saved = client.get("/review/card", params={"id": record["id"]}).json()["profile"]
         assert saved["sample_counts"] == dict(prompt=6, reply=2, prompt_total=8, reply_total=2)
-        assert saved["version"] == 5 and saved["adequacy"]["version"] == 2
+        assert saved["version"] == 5 and saved["adequacy"]["version"] == 4
 
 
 def test_persistence_requires_positive_previous_match_even_with_signed_advantage():

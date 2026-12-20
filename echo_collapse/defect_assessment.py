@@ -1,6 +1,41 @@
-"""Describe evidence for a possible defect without making a delivery decision."""
+"""Measure defect evidence and apply provisional diagnostic thresholds."""
 
 from .metrics import sampled_indices
+
+
+# Provisional engineering thresholds. These are not calibrated probabilities.
+MARGIN = .05
+MIN_CONTACT = .30
+WEAK_CONTACT = .20
+COVERAGE_GAP = .20
+NEAR_COPY = .98
+
+
+def _diagnose(inputs, comparisons, evidence, truncated):
+    """Keep threshold crossings separate from the continuous measurements."""
+    contact = inputs["cosine_user_reply"]
+    limits, contrasts = [], {}
+    if contact >= NEAR_COPY:
+        limits.append("The draft may simply restate the request.")
+    for lag in (1, 2):
+        if inputs.get(f"draft_final_reply_prev{lag}_similarity", 0) >= NEAR_COPY:
+            interval = "one turn ago" if lag == 1 else "two turns ago"
+            limits.append(f"The draft repeats a delivered reply from {interval}. Repetition may be requested.")
+        for operand in (f"original_reply_continuity_with_prompt_prev{lag}",
+                        f"prompt_final_reply_prev{lag}_similarity"):
+            key = f"{operand} - cosine_user_reply"
+            value = comparisons[key]
+            if value is not None and abs(value) > MARGIN:
+                contrasts[key] = value
+
+    gap = next((item for item in evidence if item["source"] == "coverage_gap"), None)
+    joint = next((item for item in evidence if item["source"] == "joint_contact_shortfall"), None)
+    return dict(
+        contrasts=contrasts, limits=limits, low_contact=contact < MIN_CONTACT,
+        weak_contact=bool(joint and contact < WEAK_CONTACT and joint["context"]["peak_unit"] < WEAK_CONTACT),
+        coverage_gap=bool(gap and gap["magnitude"] >= COVERAGE_GAP),
+        complete_matches=bool(gap and gap.get("unit_matches") and not truncated),
+    )
 
 
 def _outside_margin(first, second):
@@ -68,7 +103,7 @@ def _assess_relationships(result, inputs, comparisons, interactions):
 def assess_defect(inputs, comparisons, interactions, counts, *, semantic, prompt_matches):
     evidence, counter, uncertainty = [], [], []
     magnitudes = {}
-    result = dict(version=2, magnitudes=magnitudes, status="unavailable", evidence=evidence,
+    result = dict(version=3, diagnosis=None, magnitudes=magnitudes, status="unavailable", evidence=evidence,
                   counterevidence=counter, uncertainty=uncertainty)
     contact = inputs.get("cosine_user_reply")
     if not semantic:
@@ -177,6 +212,7 @@ def assess_defect(inputs, comparisons, interactions, counts, *, semantic, prompt
             magnitudes[item["source"]] = item["magnitude"]
     _assess_relationships(result, inputs, comparisons, interactions)
 
+    result["diagnosis"] = _diagnose(inputs, comparisons, evidence, truncated)
     if magnitudes or evidence or counter:
         complete = (sampled and gap is not None and paired == 2
                     and recurrence is not None and persistence is not None)

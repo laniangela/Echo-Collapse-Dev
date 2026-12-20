@@ -10,11 +10,15 @@ to correct a supplied draft when EC's provisional mathematical gate permits it.
 EC then remeasures the candidate. The host decides whether to use it. The console, gateway and
 `ECController` measure each enabled turn and deliver the original draft.
 Automatic redrafting is disabled. Each enabled turn includes a
-[provisional adequacy assessment](docs/DIAGNOSTICS.md#automated-adequacy).
-Open Signals / Diagnostics for the [defect assessment](docs/DIAGNOSTICS.md#defect-assessment)
-and the separate adequacy estimate. Expand the coverage observation to
-inspect how closely each sampled request unit matched the draft.
-First turns and local hash embeddings yield `uncertain`.
+[intervention gate](docs/DIAGNOSTICS.md#automated-adequacy) result in
+`profile.adequacy`. Open Signals / Diagnostics to see the
+[diagnosis](docs/DIAGNOSTICS.md#defect-assessment) and the selected
+target, if any. A fully measured coverage gap can warrant reconsideration
+even on a first turn. The gate abstains with local hash embeddings.
+
+New profiles omit `adequacy.estimate`. Read `adequacy.target` to see
+whether EC recommends an edit. A null target leaves the draft alone.
+Answer quality remains a separate human judgment.
 The console saves turns locally for review and calibration by default.
 
 - [Architecture](docs/ARCHITECTURE.md) explains the layers and implementation status.
@@ -51,8 +55,8 @@ print(review["interaction_changes"], review["defect_changes"])
 
 - Omit `reconsider=True` to measure only. Supplying `system` preserves host
   instructions. With `reconsider=True`, EC still returns `skipped` unless
-  the estimate is `likely_inadequate` and the defect evidence supplies a
-  [correction target](docs/ARCHITECTURE.md#3-optional-correction).
+  the gate selects a [correction target](docs/ARCHITECTURE.md#3-optional-correction)
+  from the diagnosis. Read `before.adequacy.target` for the selected source.
   The example above repeats the previous answer exactly, so the current
   rule abstains and `candidate` is `None`. EC never calls a model to judge
   the draft. The host retains the original unless it accepts a revision.
@@ -173,7 +177,7 @@ context and persistence across resets.
 ## Review and calibration history
 
 The default launch saves prompts, replies, measurements, profiles and
-provisional assessments and reviewer feedback in `logs/annotations.jsonl`. Reviewers assess the answer
+gate decisions and reviewer feedback in `logs/annotations.jsonl`. Reviewers assess the answer
 and record their confidence. The [calibration report](http://127.0.0.1:8000/review/calibrate-report)
 counts adequate, inadequate and pending reviews separately from historical
 routing records. Existing detector logs remain readable. These counts

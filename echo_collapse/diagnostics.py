@@ -230,12 +230,12 @@ def continuous_profile(signals, *, prompt_units=0, reply_units=0, semantic=True,
     interactions = _interactions(
         inputs, comparisons, prompt_units=prompt_units, reply_units=reply_units, semantic=semantic,
     )
+    defect = assess_defect(inputs, comparisons, interactions, counts,
+                           semantic=semantic, prompt_matches=prompt_matches)
     return {
         "version": 5,
-        "defect_assessment": assess_defect(
-            inputs, comparisons, interactions, counts, semantic=semantic, prompt_matches=prompt_matches,
-        ),
-        "adequacy": assess_adequacy(inputs, comparisons, semantic=semantic),
+        "defect_assessment": defect,
+        "adequacy": assess_adequacy(defect),
         "status": status,
         "inputs": inputs,
         "missing": missing,

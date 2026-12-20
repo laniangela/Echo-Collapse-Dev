@@ -13,18 +13,20 @@ def assess(**changes):
     signals = dict(cosine_user_reply=.65, original_reply_continuity_with_prompt_prev1=.3,
                    prompt_final_reply_prev1_similarity=.4, draft_final_reply_prev1_similarity=.2,
                    prompt_similarity_prev1=.3)
-    return continuous_profile(signals | changes, prompt_units=2)["adequacy"]
+    return continuous_profile(signals | changes, prompt_units=2, reply_units=1)["adequacy"]
 
 
 def test_support_and_concern_preserve_signed_comparisons():
-    good = assess()
-    assert good["estimate"] == "likely_adequate"
-    assert len(good["supporting"]) == 2 and not good["contrary"]
-    bad = assess(cosine_user_reply=.15)
-    assert bad["estimate"] == "likely_inadequate"
-    assert len(bad["contrary"]) == 2 and not bad["supporting"]
-    assert bad["contrary"][0]["value"] == pytest.approx(.15)
-    assert good["provisional"] and good["version"] == 2
+    current = assess()
+    assert current["target"] is None and not current["uncertainty"]
+    assert "estimate" not in current
+    assert len(current["supporting"]) == 2 and not current["contrary"]
+    prior = assess(cosine_user_reply=.15)
+    assert prior["target"] == {"source": "paired_margin", "lag": 1}
+    assert "estimate" not in prior
+    assert len(prior["contrary"]) == 2 and not prior["supporting"]
+    assert prior["contrary"][0]["value"] == pytest.approx(.15)
+    assert current["provisional"] and current["version"] == 4
 
 
 @pytest.mark.parametrize("changes", [
@@ -38,14 +40,14 @@ def test_support_and_concern_preserve_signed_comparisons():
 ])
 def test_unresolved_comparisons_abstain(changes):
     assessment = assess(**changes)
-    assert assessment["estimate"] == "uncertain"
+    assert assessment["target"] is None
     assert assessment["uncertainty"]
     json.dumps(assessment, allow_nan=False)
 
 
 def test_mixed_evidence_does_not_cancel_or_vote():
     mixed = assess(sentence_alignment_contact_score=.85, sentence_alignment_coverage_score=.45)
-    assert mixed["estimate"] == "uncertain"
+    assert mixed["target"] is None
     assert mixed["supporting"] and mixed["contrary"]
     assert "coverage" in mixed["contrary"][0]["comparison"]
     assert assess() == assess(agreement_with_user_score=1, intervention="REANCHOR", token_overlap=1)
@@ -53,9 +55,9 @@ def test_mixed_evidence_does_not_cancel_or_vote():
 
 def test_first_turn_and_repeat_are_ambiguous():
     first = continuous_profile({"cosine_user_reply": .8})["adequacy"]
-    assert first["estimate"] == "uncertain" and not first["contrary"]
+    assert first["target"] is None and not first["contrary"]
     for contact in (.15, .65):
-        assert assess(cosine_user_reply=contact, draft_final_reply_prev1_similarity=1)["estimate"] == "uncertain"
+        assert assess(cosine_user_reply=contact, draft_final_reply_prev1_similarity=1)["target"] is None
 
 
 def test_embedding_only_review_uses_one_batch_and_keeps_reply():
@@ -65,7 +67,7 @@ def test_embedding_only_review_uses_one_batch_and_keeps_reply():
     model.embed.side_effect = lambda texts: [vectors[t] for t in texts]
     review = ContinuousController(model).review("question", "answer",
         history=[Exchange("previous", "prior", draft="prior")])
-    assert review["before"]["adequacy"]["estimate"] == "likely_adequate"
+    assert review["before"]["adequacy"]["target"] is None
     assert review["reply"] == "answer"
     model.embed.assert_called_once()
     model.chat_json.assert_not_called()
@@ -78,10 +80,11 @@ def test_local_hash_abstains_and_review_stays_unlabeled(monkeypatch):
     monkeypatch.setattr(app, "SESSION", app.Session())
     with TestClient(app.app) as client:
         page = client.post("/send", data={"user_input": "Where next?"})
-        assert "Provisional adequacy" in page.text and "Uncertain" in page.text
+        assert "Intervention gate" in page.text and "Abstained" in page.text
+        assert "Provisional adequacy" not in page.text
         card = client.get("/review/next").json()
         assessment = card["profile"]["adequacy"]
-        assert assessment["estimate"] == "uncertain"
+        assert assessment["target"] is None and "estimate" not in assessment
         assert "hash" in str(assessment["uncertainty"])
         assert not assessment["supporting"] and not assessment["contrary"]
         assert not json.loads(app.ANNOTATIONS_PATH.read_text())["response_verdict"]
@@ -93,11 +96,12 @@ def test_weak_contact_throughout_with_stronger_prior_match():
     # Off-topic text need not resemble an older request.
     weak = dict(cosine_user_reply=.12, original_reply_continuity_with_prompt_prev1=.10,
                 prompt_final_reply_prev1_similarity=.30)
-    assert assess(**weak, sentence_alignment_contact_score=.12)["estimate"] == "likely_inadequate"
-    assert assess(**weak, sentence_alignment_contact_score=.5)["estimate"] == "uncertain"
-    assert assess(**weak)["estimate"] == "uncertain"
+    assert assess(**weak, sentence_alignment_contact_score=.12)["target"] == {
+        "source": "joint_contact_shortfall", "lag": 1}
+    assert assess(**weak, sentence_alignment_contact_score=.5)["target"] is None
+    assert assess(**weak)["target"] is None
     assert assess(**weak, sentence_alignment_contact_score=.12,
-                  draft_final_reply_prev1_similarity=.99)["estimate"] == "uncertain"
+                  draft_final_reply_prev1_similarity=.99)["target"] is None
 
 
 def test_no_assessment_sent_to_redraft_model():
@@ -105,7 +109,9 @@ def test_no_assessment_sent_to_redraft_model():
     model.embed.side_effect = lambda texts: [[1, 0] if t in ("question", "sent") else [0, 1] for t in texts]
     model.chat_json.return_value = {"reply": "Different answer"}
     review = ContinuousController(model).review("question", "answer", history=[Exchange("old", "sent")], reconsider=True)
-    assert review["before"]["adequacy"] and review["after"]["adequacy"]
+    for measurement in ("before", "after"):
+        assert "target" in review[measurement]["adequacy"]
+        assert "estimate" not in review[measurement]["adequacy"]
     assert "adequacy" not in json.loads(model.chat_json.call_args.kwargs["messages"][-1]["content"])
     assert review["reply"] == "answer"
 
@@ -123,10 +129,49 @@ def test_delivery_controls_comparison_and_near_copy_even_when_draft_differs(lag)
             f"original_reply_similarity_prev{lag}": hidden,
         })
     base = profile(.4, None)
-    assert base["adequacy"]["estimate"] == "likely_adequate"
+    assert base["adequacy"]["target"] is None and not base["adequacy"]["uncertainty"]
     for field in ("adequacy", "comparisons", "interactions"):
         assert profile(.4, 1)[field] == base[field]
-    assert profile(1, .2)["adequacy"]["estimate"] == "uncertain"
+    assert profile(1, .2)["adequacy"]["uncertainty"]
     missing = profile(None, .2)
-    assert missing["adequacy"]["estimate"] == "uncertain"
+    assert missing["adequacy"]["target"] is None
     assert missing["comparisons"][f"draft_final_reply_prev{lag}_similarity - prompt_similarity_prev{lag}"] is None
+
+
+@pytest.mark.parametrize("coverage,expected", [(.81, False), (.75, True)])
+def test_adequacy_follows_diagnosis_without_reading_raw_comparisons(coverage, expected):
+    from echo_collapse.adequacy import assess_adequacy
+
+    profile = continuous_profile(
+        {"cosine_user_reply": .7, "sentence_alignment_contact_score": 1,
+         "sentence_alignment_coverage_score": coverage}, prompt_units=2, reply_units=1,
+        prompt_matches=[1, 2 * coverage - 1],
+    )
+    defect = profile["defect_assessment"]
+    assert defect["diagnosis"]["coverage_gap"] is expected
+    profile["inputs"].clear()
+    profile["comparisons"].clear()
+    assert assess_adequacy(defect) == profile["adequacy"]
+    assert bool(profile["adequacy"]["target"]) is expected
+
+
+def test_missing_reply_samples_cannot_supply_local_diagnosis():
+    profile = continuous_profile(
+        {"cosine_user_reply": .1, "sentence_alignment_contact_score": .1,
+         "sentence_alignment_coverage_score": .05, "prompt_final_reply_prev1_similarity": .6},
+        prompt_units=2, reply_units=0,
+    )
+    assert not profile["defect_assessment"]["diagnosis"]["weak_contact"]
+    assert profile["adequacy"]["target"] is None
+
+
+def test_console_distinguishes_no_target_from_a_stored_quality_estimate():
+    from ui_ec_console import app
+
+    template = app.templates.get_template("index.html")
+    current = template.render(profile={"adequacy": assess()})
+    assert "Intervention gate" in current and "No intervention" in current
+    assert "Likely adequate" not in current
+    old = template.render(profile={"adequacy": {"version": 2, "estimate": "likely_adequate"}})
+    assert "Stored adequacy estimate" in old and "Likely adequate" in old
+    assert "No intervention" not in old

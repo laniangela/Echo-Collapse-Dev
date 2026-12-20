@@ -14,8 +14,8 @@ Persistence can refine an [eligible correction](ARCHITECTURE.md#3-optional-corre
 
 See the [semantic audit](SEMANTIC_AUDIT.md) for the 32 calculations and
 [behavioral checks](SEMANTIC_AUDIT.md#behavioral-checks-after-the-revisions).
-The provisional estimate frequently accepted incomplete answers in those
-controls. Keep human review independent.
+Earlier rules missed many incomplete answers in those controls.
+Keep human review independent.
 
 
 
@@ -496,7 +496,7 @@ The [continuous controller](../echo_collapse/continuous.py) returns it under
 | `missing` | Unavailable input names and unmet sampling requirements, including `two_prompt_units` and `two_reply_units`. |
 | `status` | `measured` for complete inputs and sampling, `partial` for incomplete profiles with a comparison, `insufficient_evidence` when no comparison is available. |
 | `defect_assessment` | Optional, independently versioned evidence for a possible defect. Older profiles without this field remain readable. |
-| `version`, `adequacy` | Profile version 5 and adequacy version 2 remain independent of defect assessment. |
+| `version`, `adequacy` | Profile version 5. Gate version 4 consumes defect assessment version 3. Older cards retain their original estimates. |
 
 **Reading older records.** Review cards preserve the profile that was
 recorded. Version 4 used `original_reply_similarity_prevN` and
@@ -513,13 +513,16 @@ clipped zero or backfill missing interaction values on older cards.
 
 For [optional correction](ARCHITECTURE.md#3-optional-correction), compare
 `changes`, `interaction_changes` and `defect_changes` separately. Each
-requires both values. The model receives semantic checks derived from
-the assessment. Local hash vectors supply no semantic checks.
+requires both values. The model receives a single targeted instruction
+when the gate selects a finding and the host enables reconsideration.
 
 ## Defect assessment
 
-Read `profile.defect_assessment` on a new measured turn. Version 2 asks
-what the measured relationships suggest inspecting in the draft.
+Read `profile.defect_assessment` on a new measured turn. Version 3 adds
+`diagnosis` alongside the continuous observations. It holds the cross-turn
+contrasts that cleared the margin, coverage and contact flags, availability
+of complete unit matches, and near-copy limits. Missing current contact
+or local hash embeddings yield a null diagnosis.
 The [implementation](../echo_collapse/defect_assessment.py) reports
 `evidence`, `counterevidence` and `uncertainty`. Each observation names its
 source, magnitude and meaning. A source identifies a calculation. EC
@@ -601,53 +604,60 @@ one side. Mean coverage gaps for complete and incomplete replies were
 0.024 and 0.112 with BGE, 0.041 and 0.207 with MiniLM. Joint contact
 shortfall increased on only 16 and 13 omissions respectively. It measures
 a different relationship. These repeated probes supply no calibrated
-threshold. Keep both the adequacy rule and human verdict independent.
+threshold. Keep the human verdict independent of the gate.
 
 ## Automated adequacy
 
 Read `profile.adequacy` on enabled turns and `before.adequacy` or
-`after.adequacy` when using the continuous controller. Version 2 estimates
-conversational fit as `likely_adequate`, `likely_inadequate` or `uncertain`.
-Computing the estimate requires no generation call and leaves the human
-verdict blank. Only `likely_inadequate` allows an opted-in controller to
-consider correction. A matching defect observation is also required.
+`after.adequacy` when using the continuous controller. Version 4 removes
+`estimate` from new records. The gate consumes only the defect assessment.
+Its sole decision is an optional `target`. It never assigns answer quality.
 
-Each supporting or contrary observation includes the comparison key, signed
-value and an explanation. The parent profile preserves the operands and
-missing values. The uncertainty list explains why EC withheld a direction.
-An empty list carries no statistical confidence guarantee.
+| Console display | Gate output | Implication |
+|---|---|---|
+| Reconsideration warranted | `target` names a source and, where relevant, a prior exchange | An opted-in host can request one targeted edit. |
+| No intervention | Null `target` and empty `uncertainty` | No finding warrants a call. |
+| Abstained | Null `target` with reasons in `uncertainty` | The evidence is missing, ambiguous or conflicting. |
+
+The last two outcomes both leave the draft alone. Neither certifies the
+answer. The `supporting` and `contrary` lists explain the relationships
+behind the decision. A candidate is measured once and never triggers
+another correction. Older review cards keep their stored estimates.
 
 ### Decision rule
 
-The [initial constants](../echo_collapse/adequacy.py) are engineering
-hypotheses awaiting calibration. The paper did not establish them.
+The [diagnostic thresholds](../echo_collapse/defect_assessment.py) are
+engineering hypotheses awaiting calibration. Version 3 reuses the numeric
+values from version 2. It changes how coverage affects the decision.
 
-1. At each of the two prior turns, compare current request–draft similarity
-   with two alternatives. Pair the draft with the older request and the
-   request with the older delivered answer. Each gap is alternative minus
-   current. Below −0.05 supports current fit, above +0.05 raises concern.
-   Smaller differences and missing comparisons supply no direction.
-2. Require both gaps at one interval to point the same way. A supporting
-   estimate also requires current similarity of at least 0.30.
-3. An unrelated answer can match neither request. If current similarity and
-   the strongest sampled sentence match are both below 0.20, record weak
-   contact. This can support `likely_inadequate` when the current request
-   matches an older delivered answer more closely by over 0.05, even if the first gap
-   is inconclusive. Unsampled sentences cannot satisfy this condition.
-4. For multiple request units, a strongest-match minus coverage gap of
-   at least 0.20 adds contrary evidence. It cannot settle adequacy alone.
-5. Return `uncertain` for conflicting evidence, an inconclusive comparison,
-   missing current similarity, or similarity of at least 0.98 to the request
-   or a prior delivered answer. Repetition can be appropriate. First turns
-   lack a reference exchange. Local hash vectors always cause abstention.
+1. Abstain on unavailable semantic evidence or similarity of at least 0.98
+   to the request or a prior delivery. Repetition can be appropriate.
+2. For at least two request units and one reply unit, flag a peak minus
+   coverage gap of at least 0.20. The flag warrants reconsideration if
+   every request and reply unit was sampled and the best matches are
+   available for all request units. A first turn can qualify. A partial
+   sample can flag concern but cannot authorize a coverage edit on its own.
+3. For the historical decision, compare the request and draft with each
+   prior exchange. Pair the draft with the earlier request and the request
+   with the earlier delivery. Subtract current similarity from each match.
+   Below −0.05 supports current fit. Above +0.05 raises concern.
+   Abstain on conflicting directions or partial adverse coverage evidence
+   alongside support.
+4. Require both gaps at one interval to point the same way. If both favor
+   the current pairing, leave the draft alone. Record uncertainty when
+   current similarity is below 0.30. If both favor earlier pairings, select
+   the largest shared margin.
+5. If no pair qualifies, weak whole-text and best unit similarity (both
+   below 0.20) can still warrant intervention when the request favors a
+   prior delivery by more than 0.05. Otherwise abstain.
 
 For example, current similarity 0.65 against alternatives 0.30 and 0.40
-gives −0.35 and −0.25. With no counterevidence or ambiguity, EC estimates
-`likely_adequate`. A coverage gap of 0.40 changes that to `uncertain`.
-The comparisons share operands and never count as independent votes.
+gives −0.35 and −0.25. Both support topic fit. If the two request units
+match at 1.0 and 0.2, the coverage gap is 1.0 − 0.6 = 0.4. With complete
+sampling, the gate retains both supporting comparisons and selects
+`coverage_gap`. The model may keep the draft unchanged if it already
+satisfies the request.
 
-Only the relevant subset of the 21 eligible measurements enters this rule.
-The other comparisons remain visible. Hosts must use compatible semantic
-vectors across turns. Topic similarity can miss incorrect facts, omitted
-requirements, or a change in intent. Evaluate on independent conversations
-using the [validation plan](ARCHITECTURE.md#validate-adequacy-independently).
+The [controlled rerun](SEMANTIC_AUDIT.md#diagnosis-and-adequacy-version-3)
+shows how the same numerical cutoff behaves differently across embedding
+models. Evaluate independently before relying on the provisional decision.
