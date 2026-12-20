@@ -6,16 +6,18 @@ turns and within a reply. For example, it can show that a draft closely
 resembles an earlier answer even though the request has changed.
 
 The [continuous controller](echo_collapse/continuous.py) can ask the model
-to reconsider a supplied draft using one general instruction, then remeasure
-the candidate. The host decides whether to use it. The console, gateway and
+to correct a supplied draft when EC's provisional mathematical gate permits it.
+EC then remeasures the candidate. The host decides whether to use it. The console, gateway and
 `ECController` measure each enabled turn and deliver the original draft.
 Automatic redrafting is disabled. Each enabled turn includes a
 [provisional adequacy assessment](docs/DIAGNOSTICS.md#automated-adequacy).
-Open Signals / Diagnostics to see the estimate, evidence and uncertainty.
+Open Signals / Diagnostics for the [defect assessment](docs/DIAGNOSTICS.md#defect-assessment)
+and the separate adequacy estimate. Expand the coverage observation to
+inspect how closely each sampled request unit matched the draft.
 First turns and local hash embeddings yield `uncertain`.
 The console saves turns locally for review and calibration by default.
 
-- [Architecture](docs/ARCHITECTURE.md) explains the four layers and implementation status.
+- [Architecture](docs/ARCHITECTURE.md) explains the layers and implementation status.
 - [Signals](docs/SIGNALS.md) defines the 34 measurements and their inputs.
 - [Diagnostics](docs/DIAGNOSTICS.md) explains the formulas with worked examples.
 - [Factor findings](docs/FACTOR_FINDINGS.md) summarizes the paper's seven factors.
@@ -44,11 +46,16 @@ review = ContinuousController().review(
 )
 print(review["decision"], review["candidate"])
 print(review["before"], review["after"], review["changes"])
-print(review["interaction_changes"])
+print(review["interaction_changes"], review["defect_changes"])
 ```
 
 - Omit `reconsider=True` to measure only. Supplying `system` preserves host
-  instructions alongside the general correction instruction.
+  instructions. With `reconsider=True`, EC still returns `skipped` unless
+  the estimate is `likely_inadequate` and the defect evidence supplies a
+  [correction target](docs/ARCHITECTURE.md#3-optional-correction).
+  The example above repeats the previous answer exactly, so the current
+  rule abstains and `candidate` is `None`. EC never calls a model to judge
+  the draft. The host retains the original unless it accepts a revision.
 - Pass relevant exchanges oldest first. The latest two provide historical
   measurements. Omit an unknown prior draft. All supplied prompts and
   delivered replies go to the model during reconsideration. Measurements
@@ -68,6 +75,7 @@ from echo_collapse import ECController
 
 engine = ECController()
 turn = engine.controller("What is 13 + 18?", draft="31")
+print(turn["profile"]["defect_assessment"])
 print(turn["profile"]["adequacy"])
 ```
 

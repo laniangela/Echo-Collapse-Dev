@@ -6,10 +6,11 @@ The assessment should stand on its own. The host can use it without
 requesting another answer. Redrafting is an optional application.
 
 **Implementation status.** The [continuous controller](../echo_collapse/continuous.py)
-returns a descriptive profile with an automatic, provisional adequacy estimate.
-The [initial rule](DIAGNOSTICS.md#automated-adequacy) needs independent
-validation. The estimate never triggers a redraft. A host can request a redraft with
-`reconsider=True` and decide whether to accept it. The console, gateway
+returns defect evidence and a separate provisional adequacy estimate.
+Both read the same profile. The [provisional rule](DIAGNOSTICS.md#automated-adequacy)
+needs independent validation. A host can permit a correction with
+`reconsider=True`. EC decides whether to request one using the measured
+relationships. The host decides whether to accept a revision. The console, gateway
 and `ECController` deliver the original draft with no automatic redraft. See the
 [runnable example](../README.md#review-a-draft-with-continuous-diagnostics).
 
@@ -18,8 +19,10 @@ and `ECController` deliver the original draft with no automatic redraft. See the
 | Layer | Responsibility | Output |
 | --- | --- | --- |
 | Measurement | Measure the prompt, draft and available history. | Values and input availability |
-| Diagnostics | Interpret continuous relationships in light of the request. | A profile, provisional estimate, evidence for and against adequacy, and uncertainty |
-| Optional correction | On explicit request, give the model the evidence and one general instruction. | The original draft or a proposed revision |
+| Diagnostics | Calculate continuous relationships. | Signed comparisons and interaction formulas |
+| Defect assessment | Describe potential problems, competing evidence and limits. | Magnitudes with supporting observations and uncertainty |
+| Adequacy | Estimate conversational fit using the existing provisional rule. | An estimate with reasons for support, concern or uncertainty |
+| Optional correction | When enabled and warranted, give the model one targeted edit. | The original draft or a proposed revision |
 | Verification of a redraft | Remeasure the revision and let the host assess its quality. | A comparison of the two answers and a delivery decision |
 
 ### 1. Measurement
@@ -51,6 +54,21 @@ reviewer can reproduce the comparison. Multiple relationships can coexist
 or point in different directions. Shared operands can make several values
 move together. Counting them as votes would overstate the evidence.
 
+#### Defect assessment
+
+The [assessment layer](../echo_collapse/defect_assessment.py) evaluates
+the current draft against the request and visible history. It keeps
+evidence for a possible defect separate from evidence favoring the
+current pairing. It preserves the size of each observation and explains
+when a comparison is unresolved. A shared margin avoids counting two
+comparisons against the same current similarity as independent votes.
+
+[Version 2](DIAGNOSTICS.md#defect-assessment) adds no model calls, routing
+categories, severity cutoffs or automatic corrections. Both the initial
+draft and a remeasured candidate receive an assessment. The initial
+assessment informs optional reconsideration. The provisional adequacy
+estimate stays outside the model request. Calibration and delivery remain separate.
+
 #### Conversational adequacy
 
 The assessment explains which observations support the draft,
@@ -75,20 +93,45 @@ whether further action is warranted.
 
 ### 3. Optional correction
 
-When the host requests a redraft, send the current request, relevant
-conversation context, original draft and measured relationships together.
-The controller excludes the assessment and experimental products from the model input.
-It calls `chat_json` with one [general instruction](../echo_collapse/continuous.py)
-and a single reply field. It passes the numeric profile separately from
-the conversation. The prompt includes no route labels, category-specific
-templates, or hidden earlier draft text. The model can return the original
-draft unchanged. No additional model judge runs.
+The [continuous controller](../echo_collapse/continuous.py) measures first.
+Without opt-in it stops at `measured`. With `reconsider=True`, EC requires
+`likely_inadequate` and a matching defect observation. It returns `skipped`
+otherwise. First turns, near copies, conflicting evidence and hash vectors
+abstain under the existing adequacy rule. This can miss genuine omissions
+and unwanted repeats. No model resolves uncertain cases.
+
+The gate uses the same comparisons as adequacy. Agreement between these
+layers is not independent confirmation. There are two eligible situations.
+
+1. Both cross-turn comparisons clear the existing contrary margin for the
+   same prior exchange, and its paired defect margin is positive.
+2. Both whole-text and best unit contact are weak, joint shortfall is
+   positive and the request favors a prior delivery by the existing margin.
+
+EC selects one instruction. If the existing coverage rule also flags a
+gap, prioritize completion and optionally quote the uniquely weakest
+request unit as data. Otherwise use the largest qualifying paired margin
+to focus the edit on the current task. Persistence at that lag adds a
+reminder to update reused material while preserving requested repetition.
+If only the second situation applies, use the strongest qualifying prior
+delivery to resolve references. A positive experimental score alone cannot
+trigger generation.
+
+The model receives host instructions, supplied visible exchanges, the
+current request, draft and targeted edit. It returns only a reply. Scores,
+diagnostic judgments, hidden drafts and acceptance decisions stay outside
+the correction message. EC makes one logical generation request for an
+eligible draft. Provider retries and fallback can add network attempts.
+Embeddings may incur costs even for skipped turns. Remeasurement never
+starts another correction cycle.
 
 ### 4. Verification
 
 Hold the request, prior context, measurement settings and embedding model
 fixed. Remeasure the revision before advancing the conversation. Compare
-available values side by side. A comparison that disappears because a reply
+available values side by side. `defect_changes` reports revised minus
+original for each measured assessment value. A missing side gives `None`.
+For signed margins a negative change favors the current pairing or ending. A comparison that disappears because a reply
 became shorter supplies no evidence of improvement.
 
 Assess separately whether the revision answers the request, retains correct
@@ -97,7 +140,7 @@ two similarities cannot establish that the answer improved. Keep the draft
 available when the evidence is inconclusive.
 
 The result exposes `original_reply`, `candidate`, `reply`, `before`, `after`,
-`changes`, `interaction_changes` and `decision`. Each change is the revised value minus its
+`changes`, `interaction_changes`, `defect_changes` and `decision`. Each change is the revised value minus its
 original value, or `None` if either side is missing. The default client
 disables cross-turn embedding caching and fallback to another embedding
 model. A host supplying a custom client must keep the embedding space fixed.
@@ -105,6 +148,7 @@ model. A host supplying a custom client must keep the embedding space fixed.
 | Decision | Result |
 | --- | --- |
 | `measured` | Only the original profile was requested. |
+| `skipped` | The host enabled correction and EC withheld generation. |
 | `unchanged` | The model returned the draft. No second measurement was necessary. |
 | `generation_failed` | The correction request failed or produced no usable text. |
 | `verification_failed` | Remeasurement failed. The candidate cannot be accepted. |
@@ -138,8 +182,8 @@ adequacy rule. The gateway retains neutral routing headers for compatibility.
 
 ## Review history
 
-New review cards preserve the automatic estimate inside the profile.
-The review form keeps it hidden so reviewers can independently record
+New review cards preserve both assessments inside the profile.
+The review form keeps both hidden so reviewers can independently record
 human adequacy and confidence. The report counts
 them separately from historical intervention judgments. Prior cards retain
 their original review controls and meanings. The historical threshold and

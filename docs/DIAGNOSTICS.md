@@ -8,8 +8,9 @@ leave a request for the next step unanswered.
 **Version 5** reports 14 signed differences, 18 experimental interactions
 and the counts of sampled prompt and reply units. Read the [API guide](#reading-the-running-profile)
 for field names and migration from earlier profiles. The experimental interactions
-are visible in the console and saved for comparison. They have no influence
-on [adequacy](#automated-adequacy), redrafting or human review labels.
+are visible in the console and saved for comparison. They do not determine
+[adequacy](#automated-adequacy), authorize generation or set review labels.
+Persistence can refine an [eligible correction](ARCHITECTURE.md#3-optional-correction).
 
 See the [semantic audit](SEMANTIC_AUDIT.md) for the 32 calculations and
 [behavioral checks](SEMANTIC_AUDIT.md#behavioral-checks-after-the-revisions).
@@ -494,7 +495,8 @@ The [continuous controller](../echo_collapse/continuous.py) returns it under
 | `interaction_version` | Version 6 adds shared reference at both lags. Version 5 added six historical readings and two cross pairs. Version 4 added the three trajectory readings. Version 3 added persistence, return-sensitive recurrence and movement alignment. Version 2 added the two coverage–density products. Older version 4 profiles with no interaction version retain their original two products. |
 | `missing` | Unavailable input names and unmet sampling requirements, including `two_prompt_units` and `two_reply_units`. |
 | `status` | `measured` for complete inputs and sampling, `partial` for incomplete profiles with a comparison, `insufficient_evidence` when no comparison is available. |
-| `version`, `adequacy` | The profile and the assessment have independent version numbers. |
+| `defect_assessment` | Optional, independently versioned evidence for a possible defect. Older profiles without this field remain readable. |
+| `version`, `adequacy` | Profile version 5 and adequacy version 2 remain independent of defect assessment. |
 
 **Reading older records.** Review cards preserve the profile that was
 recorded. Version 4 used `original_reply_similarity_prevN` and
@@ -510,18 +512,105 @@ for the net block difference. Never infer a negative signed return from a
 clipped zero or backfill missing interaction values on older cards.
 
 For [optional correction](ARCHITECTURE.md#3-optional-correction), compare
-`changes` and `interaction_changes` separately. A difference is unavailable
-if either side is missing. The correction instruction receives the measured
-profile without the assessment, experimental interactions or the hidden draft similarities and two historical cross pairs. Local hash vectors
-support plumbing tests only.
+`changes`, `interaction_changes` and `defect_changes` separately. Each
+requires both values. The model receives semantic checks derived from
+the assessment. Local hash vectors supply no semantic checks.
+
+## Defect assessment
+
+Read `profile.defect_assessment` on a new measured turn. Version 2 asks
+what the measured relationships suggest inspecting in the draft.
+The [implementation](../echo_collapse/defect_assessment.py) reports
+`evidence`, `counterevidence` and `uncertainty`. Each observation names its
+source, magnitude and meaning. A source identifies a calculation. EC
+does not assign a defect type, probability or severity. Reusing a
+measurement in several formulas gives no extra vote.
+
+**Availability.** The nested `status` describes the available measurements.
+`measured` requires coverage, complete comparisons at both lags, both
+recurrence and persistence, and no truncation. `partial` includes first
+turns with usable local measurements and longer texts with sampling.
+`unavailable` means no usable observation, including missing current
+contact or local hash embeddings. A measured zero stays visible.
+An absent observation gives no evidence of success. Missing historical
+fields on older cards remain absent.
+
+| Source | Question and magnitude | Limit |
+|---|---|---|
+| `joint_contact_shortfall` | How far below full similarity are **both** whole-text and peak unit contact? Take the smaller shortfall, `1 − max(clip(C), K)`, in [0, 1]. | Full similarity can be an echo. A useful answer may be far from the request in wording or form. |
+| `coverage_gap` | How unevenly do request units match? Use K − V in [0, 1] and retain the density-weighted variant as context. | A weakly matched unit may be background information. Uniformly weak contact gives zero gap. |
+| `paired_margin` | At each lag i, compute a = Tᵢ − C and b = Xᵢ − C. If both favor the earlier pairings, report min(\|a\|, \|b\|) as evidence. If both favor current contact, report the same magnitude as counterevidence. Range [0, 2]. | A tie or opposing signs leave direction unresolved. Preserve conflicts across turns. A legitimate return to an earlier topic can favor the earlier prompt. |
+| `prior_request_persistence` | How much does a repeating draft still favor an earlier request after a change? Reuse the [persistence product](#persistence-across-a-change-of-request) in [0, 1]. | This remains measurable if a paired comparison ties. The user can request repetition. |
+| `recurrence_with_weak_contact` | How much do both sides recur while their mutual contact remains weak? Use the existing product in [0, 1] with the return-sensitive alternative as context. | Neither product establishes that the user rejected an answer. |
+
+For example, with current contact 0.40 and cross-turn matches 0.80 and
+0.60, both favor earlier pairings by at least 0.20. The shared margin
+is 0.20. If the second match falls to 0.30 the directions disagree.
+No average should mask that disagreement.
+
+### Additional assessment formulas
+
+The underlying 14 differences and 18 interactions remain unchanged.
+Assessment version 2 adds the following calculations. Read
+`defect_assessment.magnitudes` by name. Missing operands leave the
+corresponding key absent. A measured zero remains available for comparison.
+
+| Question | Calculation | Meaning for reconsideration |
+|---|---|---|
+| Does one request unit stand apart? | `isolated_shortfall` = second-smallest best match minus smallest best match. Require at least two sampled request units. | A unique minimum locates a passage to inspect. A tie selects no passage. With two units this equals twice the coverage gap, so it adds location rather than independent evidence. |
+| Is the ending outside both preceding contact levels? | `ending_margin` = median(O, M, E) − E. | Positive means the ending falls below both earlier blocks. Negative means it exceeds both. An ending between them scores zero. Check completion while preserving useful examples. |
+| Is current contact outside both earlier exchanges? | `historical_margin` = median(A₂, A₁, C) − C. | A loss below both earlier values can reflect a task change. A gain above both is counterevidence. This works even when the first step was flat. |
+| Does the reply persist more than the prompt while favoring that same earlier request? | `excess_persistence_prevN` = max(0, min(Yᵢ − Uᵢ, Yᵢ, Tᵢ − C, Tᵢ)). | The smaller common excess caps support. Requiring positive Yᵢ and Tᵢ excludes apparent advantages between negative matches. Keep the two lags separate. |
+| Did the texts move in opposing directions while contact declined? | `opposed_contact_loss` = max(0, −movement alignment) × max(0, A₁ − C) / 2. | Opposing motion alone can be appropriate. The product also requires a fall in contact. The divisor is the full signed cosine span. |
+
+The two endpoint margins equal the signed distance beyond the interval
+formed by their first two values. Their ranges are [−1, 1] within a draft
+and [−2, 2] across exchanges. The other three formulas range from 0 to 1.
+`paired_margin_prevN` also preserves sign, positive for evidence favoring
+earlier pairings and negative for counterevidence. The evidence lists
+report absolute magnitudes with the direction expressed in words.
+
+### How existing measurements contribute
+
+| Evidence | Role of the existing comparisons and interactions |
+|---|---|
+| Current request and reply | Peak minus coverage and peak minus density remain separate. The latter asks how unevenly the reply stays connected. Whole-text, density and coverage weighting provide alternative views of those gaps. |
+| Earlier requests and deliveries | Both cross-turn comparisons supply each paired margin. Both recurrence differences supply excess persistence. Shared reference at the matching lag provides context. The prior-request product can still express persistence if the two cross-turn comparisons disagree. |
+| Repetition | Weak-contact recurrence carries the return-sensitive variant, signed prompt return and the previous two deliveries’ recurrence gap as context. A requested repeat can be useful. |
+| Within the draft | Both adjacent differences establish the available path. Minimum contact, trend and reversal explain the ending margin. |
+| Across exchanges | Both adjacent changes establish the historical comparison. Historical trend, recovered contact and the maximum locate a loss in context. |
+| Movement | Magnitude-sensitive alignment enters the opposition formula. Earlier and current direction cosines and their difference remain contextual because tiny steps can produce extreme angles. |
+
+These observations share operands. EC never counts them as independent
+votes. The displayed density gap can reflect a useful qualification.
+When a revision omits a sampled block, its endpoint margin becomes
+unavailable. Treating that disappearance as a gain would reward truncation.
+
+**Locating uneven coverage.** The console and controller reuse the best
+match already calculated for each sampled prompt unit. `unit_matches`
+on the coverage observation contains one-based positions in the original
+sequence of extracted units and clipped similarities. It stores no text.
+Matches of 1.0 and 0.4 yield a peak of 1.0, mean of 0.7 and gap of 0.3.
+The second unit warrants inspection if the gap matters. Its lower rank
+alone cannot establish an omission.
+
+**Evaluation.** Reusing the [controlled cases](SEMANTIC_AUDIT.md#behavioral-checks-after-the-revisions),
+the omitted second request had the lower match in 23 of 24 BGE pairs and
+24 of 24 MiniLM pairs. Every complete answer also had a lower match on
+one side. Mean coverage gaps for complete and incomplete replies were
+0.024 and 0.112 with BGE, 0.041 and 0.207 with MiniLM. Joint contact
+shortfall increased on only 16 and 13 omissions respectively. It measures
+a different relationship. These repeated probes supply no calibrated
+threshold. Keep both the adequacy rule and human verdict independent.
 
 ## Automated adequacy
 
 Read `profile.adequacy` on enabled turns and `before.adequacy` or
 `after.adequacy` when using the continuous controller. Version 2 estimates
 conversational fit as `likely_adequate`, `likely_inadequate` or `uncertain`.
-The estimate is provisional. EC makes no extra model call, changes no reply
-and leaves the human response verdict blank.
+Computing the estimate requires no generation call and leaves the human
+verdict blank. Only `likely_inadequate` allows an opted-in controller to
+consider correction. A matching defect observation is also required.
 
 Each supporting or contrary observation includes the comparison key, signed
 value and an explanation. The parent profile preserves the operands and

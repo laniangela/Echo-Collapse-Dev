@@ -236,3 +236,45 @@ could defeat a broader reading.
   Include rewritten deliveries and missing drafts. Compare at equal
   review volume and report missing values separately. Test the simpler
   alternatives before promoting any interaction into the assessment.
+
+## Intervention prompt review
+
+EC determines whether a correction is warranted. The model performs the
+edit. The [gate](ARCHITECTURE.md#3-optional-correction) supersedes the
+earlier proposal to have a model assess each draft and weigh evidence.
+That approach could require another generation even on uncertain turns.
+
+| Finding from controlled inputs | Current behavior and remaining risk |
+|---|---|
+| A question echoed exactly produced no specific checks. | The near-copy rule abstains. Measure missed unwanted echoes alongside requested quotes. |
+| Similarities of 0.00001 prompted an assertion of resemblance. | A positive persistence score alone cannot authorize a call. The targeted edit preserves requested repetition. |
+| Tiny and large gaps selected the same passage. | Coverage guidance requires the existing coverage flag and a separately qualifying historical comparison. The passage may still be background. |
+| Earlier checks competed for attention. | EC selects one edit. Test whether prioritizing coverage hides a more important change of task. |
+| A review model received technical terms and competing interpretations. | The model receives an edit and optional excerpt. Measurements and limitations remain available to the host. |
+
+[Gate tests](../tests/test_correction_gate.py) check generation counts
+and payloads with synthetic embeddings and mock responses. They cannot
+establish correction quality or actual cost. On held-out conversations,
+compare eligible revisions against their originals with blinded reviewers.
+Separately label skipped drafts to measure missed defects. Report
+unnecessary edits, successful corrections, new errors, generation calls,
+embedding usage and retries. Keep human judgments independent of EC.
+
+### Correction gate probe before calibration
+
+With opt-in enabled, replayed 24 synthetic examples in nine variations
+using local BGE-base-en-v1.5 and all-MiniLM-L6-v2 embeddings. A mock
+returned the original draft when called. Both models skipped all 216
+cases each. This included all 24 complete replies, all 24 omitted second
+requirements and all 24 exact repeats after a task change per model.
+BGE rated all 24 omissions likely adequate. MiniLM rated 11 likely
+adequate and abstained on 13. Near-copy uncertainty blocked every exact
+repeat, including requested repetitions.
+
+As a separate positive control, exchanged the two answers across adjacent
+requests so each answered the other request. EC requested correction in
+22 of 24 BGE cases and 24 of 24 MiniLM cases. These constructed cases
+exercise the paired comparison directly. They cannot estimate real-world
+savings or effectiveness. The gate currently misses important defects.
+Evaluate coverage and changed-task evidence independently of the prior
+pairing before relying on the gate for automatic use.
