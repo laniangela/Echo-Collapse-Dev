@@ -125,7 +125,10 @@ def test_callback_cannot_bypass_comparison():
 
 def test_all_tied_weakest_units_need_improvement():
     # The peak falls by .04 and one weak part stays put, so the gap alone is misleading.
-    result = compare_revision(profile((.9, .4, .4)), profile((.86, .4, .85)))
+    before = profile((.9, .4, .4), density=.5)
+    # Isolate the weakest-unit check from the new focused-coverage finding.
+    assert compare_revision(before, profile((.86, .4, .85)))["remaining"] == ["coverage_gap"]
+    result = compare_revision(before, profile((.86, .4, .85), density=.5))
     assert not result["remaining"] and not result["regressions"]
     assert result["status"] == "not_improved"
 

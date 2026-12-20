@@ -6,6 +6,7 @@ import json
 from math import isfinite
 
 from .comparative import compare_revision
+from .defect_assessment import measurement_key
 from .diagnostics import continuous_profile
 from .metrics import compute_signals, sampled_indices, sampled_text_units
 from .model_client import LocalHashEmbedding, get_model
@@ -90,11 +91,16 @@ def correction_target(profile, prompt):
     target = profile["adequacy"]["target"]
     if target is None:
         return None
-    evidence = profile["defect_assessment"]["evidence"]
+    defect = profile["defect_assessment"]
+    finding = defect["diagnosis"]["findings"].get(measurement_key(target))
+    if not finding or finding["target"] != target:
+        return None
     source = target["source"]
     lag = target.get("lag")
-    observation = next((item for item in evidence if item["source"] == source and
-                        (source != "paired_margin" or item["lag"] == lag)), None)
+    # The return-sensitive alternative shares the base recurrence observation.
+    observation_name = "recurrence_with_weak_contact" if source == "recurrence_with_prompt_return" else source
+    observation = next((item for item in defect["evidence"] if item["source"] == observation_name and
+                        item.get("lag", lag) == lag), None)
     if observation is None:
         return None
 
@@ -110,17 +116,33 @@ def correction_target(profile, prompt):
         return guidance
 
     interval = "one turn ago" if lag == 1 else "two turns ago"
-    if source == "paired_margin":
+    if source == "ending_margin":
+        correction = ("Keep the ending focused on completing the current request. Preserve necessary "
+                      "qualifications, examples and requested detail. Remove only unrelated material.")
+    elif source == "paired_margin":
         correction = (f"Use the exchange from {interval} as context. Answer the current request "
-                      "instead of continuing the earlier request.")
-        if any(item.get("lag") == lag and item["magnitude"] > 0 and item["source"] in
-               ("excess_persistence", "prior_request_persistence") for item in evidence):
-            correction += " Update reused material to reflect changed constraints. Keep requested repetition."
-        return {"correction": correction}
-
-    return {"correction": "Give the result specified in the current request directly. "
-                          f"Use the answer from {interval} to resolve any references. "
-                          "Keep the requested level of detail."}
+                      "instead of continuing the earlier request. Keep requested repetition.")
+        if f"excess_persistence_prev{lag}" in defect["diagnosis"]["findings"]:
+            correction += " Update reused material to reflect changed constraints."
+    elif source == "excess_persistence":
+        correction = (f"Adapt material reused from {interval} to the current request. "
+                      "Keep requested repetition and constraints that still apply.")
+    elif source == "recurrence_with_prompt_return":
+        correction = ("Answer the current request directly. Supply any result still missing from the "
+                      "previous answer. Keep requested repetition and correct details.")
+    elif source == "opposed_contact_loss":
+        correction = ("Align the reply with what changed in the current request. "
+                      "Preserve earlier constraints that still apply.")
+    elif source == "historical_margin":
+        correction = ("Complete the current request. Keep only the parts of the previous task "
+                      "that are still relevant to the requested result.")
+    elif source == "joint_contact_shortfall":
+        correction = "Give the result specified in the current request directly. Keep the requested level of detail."
+        if lag:
+            correction += f" Use the answer from {interval} to resolve any references."
+    else:
+        return None
+    return {"correction": correction}
 
 
 class ContinuousController:

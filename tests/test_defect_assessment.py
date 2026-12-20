@@ -122,7 +122,7 @@ def test_console_displays_and_preserves_assessment(monkeypatch):
         row = client.get("/review/next").json()
         saved = client.get("/review/card", params={"id": row["id"]}).json()
         assert saved["profile"]["defect_assessment"] == row["profile"]["defect_assessment"]
-        assert saved["profile"]["defect_assessment"]["version"] == 3
+        assert saved["profile"]["defect_assessment"]["version"] == 4
         assert saved["profile"]["defect_assessment"]["diagnosis"]["coverage_gap"]
         assert saved["profile"]["adequacy"]["target"] == {"source": "coverage_gap"}
         assert "Intervention gate" in page.text and "Reconsideration warranted" in page.text

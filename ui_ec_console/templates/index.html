@@ -53,6 +53,20 @@
         <section aria-label="Defect assessment">
           <strong>Defect assessment · {{ defect.status | capitalize }}</strong>
           <p>Each measure has its own scale. Similarity alone cannot verify correctness or completeness.</p>
+          {% if defect.diagnosis and defect.diagnosis.findings %}
+          <strong>Diagnosis findings</strong>
+          <ul>
+            {% for key, finding in defect.diagnosis.findings.items() %}
+            <li>
+              {{ finding.observation }}
+              {% if finding.target and finding.target == profile.adequacy.target %}<strong>Selected for reconsideration</strong>{% endif %}
+              {% for formula, value in finding.interactions.items() %}
+              <div>{{ formula | replace('_', ' ') | capitalize }} · {{ '%.3f' | format(value) }}</div>
+              {% endfor %}
+            </li>
+            {% endfor %}
+          </ul>
+          {% endif %}
           {% for label, items in [('Evidence to inspect', defect.evidence), ('Counterevidence', defect.counterevidence)] %}
             {% if items %}
             <p>{{ label }}</p>
@@ -101,7 +115,7 @@
         {% if profile and profile.interactions %}
         <section aria-label="Experimental relationships">
           <strong>Experimental relationships</strong>
-          <p>For comparison only. These scores do not trigger intervention.</p>
+          <p>The diagnosis combines selected relationships. No interaction alone authorizes an edit.</p>
           {% for key, value in profile.interactions.items() %}
           <div>{{ key | replace('_', ' ') | capitalize }} · {{ 'unavailable' if value is none else '%.3f' | format(value) }}</div>
           {% endfor %}

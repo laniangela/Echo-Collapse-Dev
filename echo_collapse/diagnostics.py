@@ -168,7 +168,7 @@ def _trajectory_interactions(inputs):
 
 
 def _interactions(inputs, comparisons, *, prompt_units, reply_units, semantic):
-    """Experimental relationships for inspection only. Keep missing distinct from zero."""
+    """Continuous relationships before diagnosis. Keep missing distinct from zero."""
     contact = inputs.get("cosine_user_reply")
     coverage_gap = comparisons["sentence_alignment_contact_score - sentence_alignment_coverage_score"]
     density_gap = comparisons["sentence_alignment_contact_score - sentence_alignment_density_score"]

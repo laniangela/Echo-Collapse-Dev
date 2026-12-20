@@ -588,7 +588,7 @@ def test_console_and_review_preserve_sample_totals(monkeypatch):
         record = client.get("/review/next").json()
         saved = client.get("/review/card", params={"id": record["id"]}).json()["profile"]
         assert saved["sample_counts"] == dict(prompt=6, reply=2, prompt_total=8, reply_total=2)
-        assert saved["version"] == 5 and saved["adequacy"]["version"] == 4
+        assert saved["version"] == 5 and saved["adequacy"]["version"] == 5
 
 
 def test_persistence_requires_positive_previous_match_even_with_signed_advantage():

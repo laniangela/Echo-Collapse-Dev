@@ -26,7 +26,7 @@ def test_support_and_concern_preserve_signed_comparisons():
     assert "estimate" not in prior
     assert len(prior["contrary"]) == 2 and not prior["supporting"]
     assert prior["contrary"][0]["value"] == pytest.approx(.15)
-    assert current["provisional"] and current["version"] == 4
+    assert current["provisional"] and current["version"] == 5
 
 
 @pytest.mark.parametrize("changes", [

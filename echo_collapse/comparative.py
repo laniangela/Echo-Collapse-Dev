@@ -2,11 +2,12 @@
 
 from math import isclose
 
-from .defect_assessment import MARGIN
+from .defect_assessment import measurement_key
 
 
 # Provisional tolerance for *changes*. Calibrate separately from the diagnosis.
 CHANGE_MARGIN = .05
+OPPOSITION_CHANGE = .005
 _LEVELS = {
     "contact": "cosine_user_reply",
     "coverage": "sentence_alignment_coverage_score",
@@ -14,24 +15,9 @@ _LEVELS = {
 }
 
 
-def _material(delta):
+def _material(delta, margin=CHANGE_MARGIN):
     # Subtracting two similarities can put an exact boundary a few ulps above .05.
-    return delta > CHANGE_MARGIN and not isclose(delta, CHANGE_MARGIN, rel_tol=0, abs_tol=1e-12)
-
-
-def _concerns(defect):
-    """Keep all diagnosed concerns, including ones hidden by target selection."""
-    diagnosis = defect["diagnosis"]
-    concerns = set()
-    if diagnosis["coverage_gap"]:
-        concerns.add("coverage_gap")
-    if diagnosis["weak_contact"]:
-        concerns.add("joint_contact_shortfall")
-    for lag in (1, 2):
-        name = f"paired_margin_prev{lag}"
-        if defect["magnitudes"].get(name, 0) > MARGIN:
-            concerns.add(name)
-    return concerns
+    return delta > margin and not isclose(delta, margin, rel_tol=0, abs_tol=1e-12)
 
 
 def _matches(defect):
@@ -43,7 +29,7 @@ def compare_revision(before, after):
     """Compare like-for-like evidence against the original correction target."""
     target = before["adequacy"]["target"]
     limits, reasons = [], []
-    result = dict(version=1, provisional=True, status="inconclusive", target=target,
+    result = dict(version=2, provisional=True, status="inconclusive", target=target,
                   reduction=None, changes={}, unit_changes=[], regressions=[],
                   introduced=[], remaining=[], limits=limits, reasons=reasons)
     old, new = before["defect_assessment"], after["defect_assessment"]
@@ -51,9 +37,17 @@ def compare_revision(before, after):
         limits.append("The original target or a semantic diagnosis is unavailable.")
         return result
 
-    name = target["source"]
-    if name == "paired_margin":
-        name += f"_prev{target['lag']}"
+    if any("findings" not in d["diagnosis"] for d in (old, new)):
+        limits.append("Both diagnoses need the full set of findings.")
+        return result
+    for finding in old["diagnosis"]["findings"].values():
+        for formula in finding["interactions"]:
+            if after["interactions"].get(formula) is None:
+                limits.append(f"Missing candidate interaction for {formula}.")
+                return result
+
+    name = measurement_key(target)
+    prior, current = (set(d["diagnosis"]["findings"]) for d in (old, new))
     for profile in (before, after):
         counts = profile["sample_counts"]
         if any(not counts[k] or counts[k] != counts[k + "_total"] for k in ("prompt", "reply")):
@@ -67,7 +61,7 @@ def compare_revision(before, after):
         return result
 
     original, revised = old["magnitudes"], new["magnitudes"]
-    for key in (name, "paired_margin_prev1", "paired_margin_prev2", "ending_margin"):
+    for key in sorted(prior | {name, "paired_margin_prev1", "paired_margin_prev2", "ending_margin"}):
         if key not in revised and (key == name or key in original):
             limits.append(f"Missing candidate measurement for {key}.")
             return result
@@ -99,10 +93,10 @@ def compare_revision(before, after):
     # Reversing a signed margin earns no extra credit beyond eliminating it.
     reduction = max(0, original[name]) - max(0, revised[name])
     result["reduction"] = reduction
-    prior, current = _concerns(old), _concerns(new)
     result["introduced"] = sorted(current - prior)
     result["remaining"] = sorted(current & prior)
-    if not _material(reduction):
+    tolerance = OPPOSITION_CHANGE if name == "opposed_contact_loss" else CHANGE_MARGIN
+    if not _material(reduction, tolerance):
         reasons.append("The original concern did not decrease enough.")
     if name == "coverage_gap":
         # Narrowing a gap by lowering the peak is not a repair.
@@ -110,6 +104,11 @@ def compare_revision(before, after):
         weakest_gain = min(second[i] - score for i, score in first.items() if score == weakest)
         if not _material(changes["coverage"]) or not _material(weakest_gain):
             reasons.append("Coverage and the weakest request matches must both improve.")
+    elif name == "ending_margin":
+        endpoint = "prompt_original_reply_ending_continuity"
+        changes["ending"] = after["inputs"][endpoint] - before["inputs"][endpoint]
+        if not _material(changes["ending"]) or not _material(changes["density"]):
+            reasons.append("Both ending contact and reply density must improve.")
     elif not _material(changes["contact"]) or new["diagnosis"]["low_contact"]:
         reasons.append("The draft needs a stronger match to the current request.")
     if regressions:

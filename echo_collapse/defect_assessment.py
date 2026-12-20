@@ -9,9 +9,25 @@ MIN_CONTACT = .30
 WEAK_CONTACT = .20
 COVERAGE_GAP = .20
 NEAR_COPY = .98
+WEIGHTED_GAP = .12
+STEP_LOSS = .10
+RECURRENCE = .60
+PERSISTENCE = .10
+EXCESS = .20
+RETURN_PRODUCT = .25
+OPPOSITION = .01
+OPPOSING_DIRECTION = -.25
+MAX_STEP_SIMILARITY = .95
+
+# Subtraction can move an exact boundary a few ulps in either direction.
+EPSILON = 1e-12
 
 
-def _diagnose(inputs, comparisons, evidence, truncated):
+def _at_least(value, boundary):
+    return value is not None and value >= boundary - EPSILON
+
+
+def _diagnose(inputs, comparisons, interactions, evidence, magnitudes, counts, truncated):
     """Keep threshold crossings separate from the continuous measurements."""
     contact = inputs["cosine_user_reply"]
     limits, contrasts = [], {}
@@ -25,17 +41,121 @@ def _diagnose(inputs, comparisons, evidence, truncated):
                         f"prompt_final_reply_prev{lag}_similarity"):
             key = f"{operand} - cosine_user_reply"
             value = comparisons[key]
-            if value is not None and abs(value) > MARGIN:
+            if value is not None and abs(value) > MARGIN + EPSILON:
                 contrasts[key] = value
 
     gap = next((item for item in evidence if item["source"] == "coverage_gap"), None)
     joint = next((item for item in evidence if item["source"] == "joint_contact_shortfall"), None)
+    complete = bool(gap and gap.get("unit_matches") and not truncated)
+    weak = bool(joint and contact < WEAK_CONTACT and joint["context"]["peak_unit"] < WEAK_CONTACT)
+    findings = {}
+    history_limits = []
+
+    def flag(source, observation, *formulas, lag=None, eligible=True):
+        target = {"source": source}
+        if lag is not None:
+            target["lag"] = lag
+        findings[measurement_key(target)] = dict(
+            target=target if eligible else None, observation=observation,
+            interactions={key: interactions[key] for key in formulas},
+        )
+
+    # Local findings can coexist with strong topical fit. A low rank alone
+    # never establishes an omission, and one reply unit has density = peak.
+    if gap and _at_least(gap["magnitude"], COVERAGE_GAP):
+        flag("coverage_gap", "Some request units match much less closely than the strongest one.",
+             eligible=complete)
+    elif (complete and counts["reply"] >= 2 and _at_least(magnitudes.get("isolated_shortfall"), COVERAGE_GAP)
+          and _at_least(interactions["density_weighted_coverage_gap"], WEIGHTED_GAP)):
+        flag("coverage_gap", "A focused reply leaves one request unit substantially less matched.",
+             "density_weighted_coverage_gap")
+
+    if (not truncated and counts["prompt"] and counts["reply"] >= 5
+            and _at_least(magnitudes.get("ending_margin"), STEP_LOSS)
+            and interactions["minimum_contact"] < MIN_CONTACT
+            and _at_least(interactions["coverage_weighted_density_gap"], WEIGHTED_GAP)):
+        trend = _at_least(interactions["two_step_trend"], STEP_LOSS)
+        if trend or _at_least(-interactions["middle_reversal"], STEP_LOSS):
+            flag("ending_margin", "Reply density trails the strongest match and the ending loses contact with the request.",
+                 "coverage_weighted_density_gap", "minimum_contact", "two_step_trend" if trend else "middle_reversal")
+
+    for lag in (1, 2):
+        if magnitudes.get(f"paired_margin_prev{lag}", 0) > MARGIN + EPSILON:
+            flag("paired_margin", "Both cross-turn matches exceed current contact.", lag=lag)
+
+        shared = f"shared_reference_prev{lag}"
+        if (not _at_least(magnitudes.get(f"excess_persistence_prev{lag}"), EXCESS)
+                or inputs[f"draft_final_reply_prev{lag}_similarity"] < RECURRENCE
+                or interactions[shared] is None or interactions[shared] >= RECURRENCE):
+            continue
+        # A request to transform the prior answer can look exactly like stale
+        # reuse. Require a continuing link specifically to the earlier request.
+        prompt_match = inputs[f"prompt_similarity_prev{lag}"]
+        answer_match = inputs[f"prompt_final_reply_prev{lag}_similarity"]
+        if max(prompt_match, answer_match) < MIN_CONTACT:
+            history_limits.append(f"Reuse at lag {lag} may reflect a request to transform a previous answer.")
+        if prompt_match < MIN_CONTACT or not _at_least(prompt_match - answer_match, STEP_LOSS):
+            continue
+        # The change-weighted product is defined only for the latest delivery.
+        if lag == 1 and not _at_least(magnitudes.get("prior_request_persistence"), PERSISTENCE):
+            continue
+        formulas = (shared, "prior_request_persistence") if lag == 1 else (shared,)
+        flag("excess_persistence", "The reply persists across a change and still favors the earlier request.",
+             *formulas, lag=lag)
+
+    # Reassertion and changed-request persistence ask opposite questions.
+    # Use the return-sensitive variant once, never both products as votes.
+    if (_at_least(magnitudes.get("recurrence_with_prompt_return"), RETURN_PRODUCT)
+            and contact < MIN_CONTACT and inputs["prompt_prev1_final_reply_prev1_continuity"] < MIN_CONTACT
+            and inputs["prompt_similarity_prev1"] >= RECURRENCE
+            and inputs["draft_final_reply_prev1_similarity"] >= RECURRENCE):
+        flag("recurrence_with_prompt_return", "The request returns and the reply recurs with weak contact twice.",
+             "recurrence_with_prompt_return", lag=1)
+
+    if (contact < MIN_CONTACT and _at_least(magnitudes.get("opposed_contact_loss"), OPPOSITION)
+            and interactions["current_directional_agreement"] is not None
+            and interactions["current_directional_agreement"] <= OPPOSING_DIRECTION
+            and max(inputs["prompt_similarity_prev1"], inputs["draft_final_reply_prev1_similarity"])
+            <= MAX_STEP_SIMILARITY):
+        flag("opposed_contact_loss", "The reply moves against the change in the request as contact falls.",
+             "prompt_answer_movement_alignment", "current_directional_agreement")
+
+    if (joint and contact < MIN_CONTACT and joint["context"]["peak_unit"] < MIN_CONTACT
+            and _at_least(interactions["historical_contact_trend"], STEP_LOSS)
+            and contrasts.get("original_reply_continuity_with_prompt_prev1 - cosine_user_reply", 0) > 0):
+        flag("historical_margin", "Contact fell twice and the draft matches the previous request more closely.",
+             "historical_contact_trend")
+
+    if weak:
+        references = {i: contrasts.get(f"prompt_final_reply_prev{i}_similarity - cosine_user_reply", 0)
+                      for i in (1, 2)}
+        lag = max(references, key=references.get)
+        if references[lag] > 0:
+            flag("joint_contact_shortfall", "Contact is weak and the request matches a prior delivery more closely.",
+                 lag=lag)
+        elif (interactions["maximum_contact"] is not None and interactions["maximum_contact"] < WEAK_CONTACT
+              and not _at_least(interactions["recovered_contact"], STEP_LOSS)
+              and _at_least(inputs.get("prompt_similarity_prev1"), RECURRENCE)
+              and _at_least(comparisons["prompt_similarity_prev1 - prompt_final_reply_prev1_similarity"], EXCESS)):
+            flag("joint_contact_shortfall", "The request returns after three weak matches without substantial recovery.",
+                 "maximum_contact", "recovered_contact")
+        else:
+            flag("joint_contact_shortfall", "Both whole-text and peak sentence similarity are weak.", eligible=False)
+
     return dict(
-        contrasts=contrasts, limits=limits, low_contact=contact < MIN_CONTACT,
-        weak_contact=bool(joint and contact < WEAK_CONTACT and joint["context"]["peak_unit"] < WEAK_CONTACT),
-        coverage_gap=bool(gap and gap["magnitude"] >= COVERAGE_GAP),
-        complete_matches=bool(gap and gap.get("unit_matches") and not truncated),
+        contrasts=contrasts, limits=limits, history_limits=history_limits, low_contact=contact < MIN_CONTACT,
+        current_preferred=any(magnitudes.get(f"paired_margin_prev{i}", 0) < -MARGIN - EPSILON for i in (1, 2)),
+        weak_contact=weak, coverage_gap="coverage_gap" in findings,
+        complete_matches=complete, findings=findings,
     )
+
+
+def measurement_key(target):
+    """Only measurements with separate magnitudes per interval use a suffix."""
+    source = target["source"]
+    if source in ("paired_margin", "excess_persistence"):
+        return f"{source}_prev{target['lag']}"
+    return source
 
 
 def _outside_margin(first, second):
@@ -103,7 +223,7 @@ def _assess_relationships(result, inputs, comparisons, interactions):
 def assess_defect(inputs, comparisons, interactions, counts, *, semantic, prompt_matches):
     evidence, counter, uncertainty = [], [], []
     magnitudes = {}
-    result = dict(version=3, diagnosis=None, magnitudes=magnitudes, status="unavailable", evidence=evidence,
+    result = dict(version=4, diagnosis=None, magnitudes=magnitudes, status="unavailable", evidence=evidence,
                   counterevidence=counter, uncertainty=uncertainty)
     contact = inputs.get("cosine_user_reply")
     if not semantic:
@@ -192,6 +312,8 @@ def assess_defect(inputs, comparisons, interactions, counts, *, semantic, prompt
         ))
 
     recurrence = interactions["recurrence_with_weak_contact"]
+    if interactions["recurrence_with_prompt_return"] is not None:
+        magnitudes["recurrence_with_prompt_return"] = interactions["recurrence_with_prompt_return"]
     if recurrence is not None:
         evidence.append(dict(
             source="recurrence_with_weak_contact", magnitude=recurrence, lag=1,
@@ -212,7 +334,7 @@ def assess_defect(inputs, comparisons, interactions, counts, *, semantic, prompt
             magnitudes[item["source"]] = item["magnitude"]
     _assess_relationships(result, inputs, comparisons, interactions)
 
-    result["diagnosis"] = _diagnose(inputs, comparisons, evidence, truncated)
+    result["diagnosis"] = _diagnose(inputs, comparisons, interactions, evidence, magnitudes, counts, truncated)
     if magnitudes or evidence or counter:
         complete = (sampled and gap is not None and paired == 2
                     and recurrence is not None and persistence is not None)
